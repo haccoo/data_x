@@ -100,9 +100,8 @@ final class _ChangeSet {
     _assigned.addAll(other._assigned);
   }
 
-  Iterable<DataXChange> get changes => {..._byCollection.keys, ..._assigned}.map(
-    (c) => DataXChange(c, _assigned.contains(c) ? null : _byCollection[c]),
-  );
+  Iterable<DataXChange> get changes =>
+      {..._byCollection.keys, ..._assigned}.map((c) => DataXChange(c, _assigned.contains(c) ? null : _byCollection[c]));
 }
 
 final class _WriteScope(final NativeTxn txn) {
@@ -252,7 +251,9 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   EntityTable<T> table<T>(EntitySchema<T> schema) {
     final existing = _tables[schema.name];
     if (existing != null) {
-      if (existing is! EntityTable<T>) throw StateError('data_x: "${schema.name}" is already open as ${existing.runtimeType}');
+      if (existing is! EntityTable<T>) {
+        throw StateError('data_x: "${schema.name}" is already open as ${existing.runtimeType}');
+      }
       return existing;
     }
     final t = EntityTable<T>._(this, schema, _reconcile(schema));

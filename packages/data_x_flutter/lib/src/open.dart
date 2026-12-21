@@ -25,10 +25,13 @@ abstract final class DataXFlutter {
   /// [encryption] says where the key comes from: with [Encryption.managed] a
   /// random 256-bit key is created on first open and kept in secure storage
   /// under [keyAlias] (default `data_x/<name>`); with [Encryption.key] the
-  /// callback returns your key. [backup] picks the directory when [directory]
-  /// is null: databases with a managed key default to the no-backup directory
-  /// because that key never leaves the device; all others to the backed-up
-  /// one.
+  /// callback returns your key.
+  ///
+  /// The file goes to the app's backed-up support directory unless
+  /// [excludeFromBackup] is true (data that can be rebuilt, such as caches).
+  /// Databases with a managed key are always excluded: the key never leaves
+  /// the device, so a file restored from a backup could not be opened. With
+  /// [directory] the files go there, excluded from backups in the same cases.
   ///
   /// [protection] is the iOS data protection class of the files; the default
   /// keeps the database usable in the background after the first unlock.
@@ -41,12 +44,12 @@ abstract final class DataXFlutter {
     Encryption? encryption,
     String? keyAlias,
     String? directory,
-    bool? backup,
+    bool excludeFromBackup = false,
     FileProtection protection = .completeUntilFirstUserAuthentication,
     bool manageLifecycle = true,
   }) async {
-    final keepInBackup = backup ?? encryption is! ManagedEncryption;
-    final dir = directory ?? await _defaultDirectory(keepInBackup);
+    final exclude = excludeFromBackup || encryption is ManagedEncryption;
+    final dir = directory ?? await _defaultDirectory(exclude: exclude);
     await Directory(dir).create(recursive: true);
     final path = '$dir${Platform.pathSeparator}$name.dx';
 
@@ -67,7 +70,7 @@ abstract final class DataXFlutter {
       for (final p in [dir, path, '$path-wal']) {
         if (FileSystemEntity.typeSync(p) == .notFound) continue;
         await _host.setFileProtection(p, protection);
-        if (!keepInBackup && directory != null) await _host.excludeFromBackup(p);
+        if (exclude && directory != null) await _host.excludeFromBackup(p);
       }
     } on Object {
       await db.close();
@@ -77,13 +80,11 @@ abstract final class DataXFlutter {
   }
 
   /// Deletes the files of a closed database and its stored key.
-  static Future<void> delete(String name, {String? keyAlias, String? directory, bool? backup}) async {
+  ///
+  /// Without [directory] both default directories are searched.
+  static Future<void> delete(String name, {String? keyAlias, String? directory}) async {
     final dirs = directory == null ? await directories() : null;
-    final candidates = directory != null
-        ? [directory]
-        : backup == null
-        ? {dirs!.support, dirs.noBackup}
-        : [backup ? dirs!.support : dirs!.noBackup];
+    final candidates = directory != null ? [directory] : {dirs!.support, dirs.noBackup};
     for (final dir in candidates) {
       final path = '$dir${Platform.pathSeparator}$name.dx';
       for (final f in [path, '$path-wal']) {
@@ -94,9 +95,9 @@ abstract final class DataXFlutter {
     await _host.deleteKey(keyAlias ?? 'data_x/$name');
   }
 
-  static Future<String> _defaultDirectory(bool backup) async {
+  static Future<String> _defaultDirectory({required bool exclude}) async {
     final dirs = await _host.directories();
-    return backup ? dirs.support : dirs.noBackup;
+    return exclude ? dirs.noBackup : dirs.support;
   }
 
   /// Reads the key under [alias], creating it on first use. Concurrent opens

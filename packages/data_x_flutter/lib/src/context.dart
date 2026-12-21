@@ -9,10 +9,11 @@ import 'open.dart';
 ///
 /// With `encryption: .managed` a random 256-bit key is created on first open,
 /// kept in the platform's secure storage under `data_x/<name>`, and the file
-/// goes to the no-backup directory (the key never leaves the device). Plain
-/// databases and those with `encryption: .key(...)` go to the backed-up
-/// support directory. [backup] overrides that choice, and `directory`
-/// (constructor or `open`) overrides the directory itself.
+/// goes to the no-backup directory (the key never leaves the device, so a
+/// restored file could not be opened). Plain databases and those with
+/// `encryption: .key(...)` go to the backed-up support directory unless
+/// [excludeFromBackup] is true. `directory` (constructor or `open`) overrides
+/// the directory itself.
 /// [protection] is the iOS data protection class of the files. With
 /// [manageLifecycle] the database checkpoints when the app is backgrounded and
 /// trims caches on memory pressure.
@@ -22,28 +23,27 @@ abstract class DataXContext({
   super.directory,
   super.durability,
   super.encryption,
-  final bool? backup,
+  final bool excludeFromBackup = false,
   final FileProtection protection = .completeUntilFirstUserAuthentication,
   final bool manageLifecycle = true,
 }) extends core.DataXContext {
   @override
-  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) =>
-      DataXFlutter.open(
-        name,
-        schemas: [...schemas.tables.values],
-        version: version,
-        onUpgrade: onUpgrade,
-        durability: durability,
-        encryption: encryption,
-        directory: directory,
-        backup: backup,
-        protection: protection,
-        manageLifecycle: manageLifecycle,
-      );
+  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) => DataXFlutter.open(
+    name,
+    schemas: [...schemas.tables.values],
+    version: version,
+    onUpgrade: onUpgrade,
+    durability: durability,
+    encryption: encryption,
+    directory: directory,
+    excludeFromBackup: excludeFromBackup,
+    protection: protection,
+    manageLifecycle: manageLifecycle,
+  );
 
   /// Deletes the files of this (closed) database and its stored key.
   Future<void> deleteDatabase() {
     if (isOpen) throw StateError('data_x: close $runtimeType before deleting it');
-    return DataXFlutter.delete(name, directory: directory, backup: backup);
+    return DataXFlutter.delete(name, directory: directory);
   }
 }

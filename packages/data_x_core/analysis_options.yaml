@@ -3,3 +3,6 @@ include: package:lints/recommended.yaml
 analyzer:
   exclude:
     - lib/src/ffi/bindings.g.dart
+
+formatter:
+  page_width: 120

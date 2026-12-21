@@ -31,7 +31,10 @@ void main() {
         role: .admin,
         tags: const ['math', 'code'],
         address: const Address('London', zip: 'NW1'),
-        history: const [Address('Paris'), Address('Rome', zip: '00100')],
+        history: const [
+          Address('Paris'),
+          Address('Rome', zip: '00100'),
+        ],
         scores: const {'chess': 3, 'go': 7},
         born: born,
         avatar: Uint8List.fromList([1, 2, 3]),
@@ -130,10 +133,7 @@ void main() {
     expect(names(q().tagsElementAny()), ['Ada', 'Alan'], reason: 'multi-entry results are deduplicated');
     expect(q().ageAny().reversed().getFirstSync()!.name, 'Grace');
     expect(q().ageBetween(30, 50).countSync(), 2);
-    expect(
-      () => db.people.put(const Person('Dup', email: 'ada@x.io')),
-      throwsA(isA<UniqueViolationException>()),
-    );
+    expect(() => db.people.put(const Person('Dup', email: 'ada@x.io')), throwsA(isA<UniqueViolationException>()));
   });
 
   test('String ids: given by the caller, ordered by bytes, linked by String keys', () async {

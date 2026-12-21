@@ -1,6 +1,6 @@
 name: data_x_generator
 description: "Code generator for data_x: entity codecs, table schemas and type-safe query conditions."
-version: 0.1.0
+version: 0.1.1
 homepage: "https://haccoo.dev"
 resolution: workspace
 

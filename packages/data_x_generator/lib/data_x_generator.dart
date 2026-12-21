@@ -8,7 +8,8 @@ import 'src/generator.dart';
 Builder dataXBuilder(BuilderOptions options) => PartBuilder(
   [DataXGenerator()],
   '.x.dart',
-  header: '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
+  header:
+      '// GENERATED CODE - DO NOT MODIFY BY HAND\n'
       '// ignore_for_file: type=lint, unused_element, unnecessary_null_comparison, unnecessary_cast',
   options: options,
 );

@@ -312,7 +312,10 @@ ClassModel analyzeEntity(
       model.links.add(LinkModel(rel, targetName, true, fk));
     } else {
       if (f.type.nullabilitySuffix != NullabilitySuffix.question) {
-        throw InvalidGenerationSourceError('$name.$rel must be nullable ($targetName?): it is loaded on demand', element: f);
+        throw InvalidGenerationSourceError(
+          '$name.$rel must be nullable ($targetName?): it is loaded on demand',
+          element: f,
+        );
       }
       final fk = '${rel}Id';
       final fkField = model.field(fk);
@@ -410,7 +413,9 @@ void attachIndexes(List<ClassModel> entities, IndexConfig config) {
   final byName = {for (final e in entities) e.className: e};
   void add(ClassModel m, String field, bool unique) {
     final f = m.field(field);
-    if (f == null) throw InvalidGenerationSourceError('index: ${m.className} has no stored field "$field"', element: m.element);
+    if (f == null) {
+      throw InvalidGenerationSourceError('index: ${m.className} has no stored field "$field"', element: m.element);
+    }
     final t = f.type;
     final multi = t is ListType;
     final key = multi ? t.element : t;

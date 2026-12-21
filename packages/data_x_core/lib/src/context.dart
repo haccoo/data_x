@@ -172,7 +172,8 @@ abstract class DataXContext({
   /// The table of entity [T] (declare it as a getter so the generator sees it).
   EntityTable<T> table<T extends Entity<Object>>() {
     if (_tables[T] case final EntityTable<T> t) return t;
-    final schema = schemas.tables[T] ??
+    final schema =
+        schemas.tables[T] ??
         (throw StateError('data_x: $T is not a table of $runtimeType; run build_runner after adding its getter'));
     final t = schema.withType(<X>(s) => dataX.table<X>(s)) as EntityTable<T>;
     _tables[T] = t;

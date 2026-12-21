@@ -106,10 +106,13 @@ void main() {
   test('your own key: nothing stored, backed-up directory, wrong key rejected', () async {
     final key = EncryptionKey.raw(Uint8List.fromList(List.generate(32, (i) => i)));
     var asked = 0;
-    final db = _AppDatabase('own', encryption: .key(() async {
-      asked++;
-      return key;
-    }));
+    final db = _AppDatabase(
+      'own',
+      encryption: .key(() async {
+        asked++;
+        return key;
+      }),
+    );
     await db.open();
     await db.settings.put('k', 'v');
     await db.close();
@@ -130,9 +133,29 @@ void main() {
 
   test('explicit directories are excluded from backup on request', () async {
     final dir = '${root.path}/custom';
-    final db = await DataXFlutter.open('c', directory: dir, backup: false, manageLifecycle: false);
+    final db = await DataXFlutter.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
     await db.close();
     expect(host.excluded, containsAll([dir, '$dir/c.dx']));
+  });
+
+  test('excludeFromBackup moves plain databases; managed ones are always excluded', () async {
+    final cache = _AppDatabase('cache', excludeFromBackup: true);
+    await cache.open();
+    await cache.close();
+    expect(File('${root.path}/nobackup/cache.dx').existsSync(), isTrue);
+    expect(File('${root.path}/support/cache.dx').existsSync(), isFalse);
+
+    final secret = _AppDatabase('kept_secret', encryption: .managed, excludeFromBackup: false);
+    await secret.open();
+    await secret.close();
+    expect(
+      File('${root.path}/nobackup/kept_secret.dx').existsSync(),
+      isTrue,
+      reason: 'a managed key never leaves the device',
+    );
+
+    await cache.deleteDatabase();
+    expect(File('${root.path}/nobackup/cache.dx').existsSync(), isFalse);
   });
 
   test('a context opens in the app directories with a stored key', () async {
@@ -160,7 +183,7 @@ void main() {
 }
 
 /// A context without tables (no code generation needed).
-class _AppDatabase(String name, {super.encryption}) extends DataXContext {
+class _AppDatabase(String name, {super.encryption, super.excludeFromBackup}) extends DataXContext {
   this : super(name: name, manageLifecycle: false);
 
   Box<String, dynamic> get settings => box<String, dynamic>('settings');

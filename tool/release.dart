@@ -4,6 +4,7 @@
 //   dart run tool/release.dart bindings            regenerate data_x.h and the Dart bindings
 //   dart run tool/release.dart build [targets]     build prebuilt engines + checksums.json
 //   dart run tool/release.dart changelog <x.y.z>   date the Unreleased CHANGELOG section, copy it to the packages
+//   dart run tool/release.dart readme              copy README.md to the packages, adapted for pub.dev
 //   dart run tool/release.dart check               fmt, clippy, cargo test, analyze, tests
 //   dart run tool/release.dart release <x.y.z>     all of the above, then commit and tag
 //
@@ -29,7 +30,7 @@ final _root = Directory.fromUri(Platform.script.resolve('..')).absolute.path.rep
 String _p(String relative) => '$_root/$relative';
 
 const _packages = ['data_x_core', 'data_x_generator', 'data_x_flutter'];
-const _usage = 'usage: dart run tool/release.dart <version|bindings|build|changelog|check|release> [args]';
+const _usage = 'usage: dart run tool/release.dart <version|bindings|build|changelog|readme|check|release> [args]';
 
 late final bool _dryRun;
 
@@ -51,6 +52,8 @@ Future<void> main(List<String> args) async {
         await buildEngines(params);
       case 'changelog':
         await changelog(_versionArg(params));
+      case 'readme':
+        readme();
       case 'check':
         await check();
       case 'release':
@@ -172,6 +175,35 @@ Future<void> changelog(String version) async {
   }
 }
 
+const _repo = 'https://github.com/hakanberkbalcilar/data_x';
+const _raw = 'https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main';
+
+/// Copies the root README.md to each package, adapted for pub.dev, which
+/// renders neither GitHub math nor `<picture>` and resolves no relative links:
+/// - the light/dark `<picture>` logo becomes the badge mark (readable on both),
+/// - best values (`$\color{green}{\text{𝟱.𝟳𝟭}}…$`) become plain bold `**5.71**`,
+/// - relative links and image sources point at the GitHub repository.
+void readme() {
+  var text = File(_p('README.md')).readAsStringSync();
+  text = text.replaceFirstMapped(
+    RegExp(r'<picture>.*?</picture>', dotAll: true),
+    (_) => '<img src="$_raw/assets/brand/mark.svg" alt="data_x" width="120">',
+  );
+  text = text.replaceAllMapped(
+    RegExp(r'\$\\color\{green\}\{\\text\{([^}]*)\}\}(?:\\Rule\{[^}]*\}\{[^}]*\}\{[^}]*\})?\$'),
+    (m) => '**${String.fromCharCodes(m[1]!.runes.map((r) => r >= 0x1D7EC && r <= 0x1D7F5 ? r - 0x1D7EC + 0x30 : r))}**',
+  );
+  text = text.replaceAll('the best value in each row is in bold green', 'the best value in each row is in bold');
+  text = text.replaceAllMapped(RegExp(r'\]\((?!https?:|#|mailto:)([^)\s]+)\)'), (m) => ']($_repo/blob/main/${m[1]})');
+  text = text.replaceAllMapped(RegExp(r'(src|srcset)="(?!https?:)([^"]+)"'), (m) => '${m[1]}="$_raw/${m[2]}"');
+  if (text.contains(r'\color') || text.contains('<picture>')) {
+    _fail('README.md has GitHub-only markup left for pub.dev');
+  }
+  for (final pkg in _packages) {
+    _write(_p('packages/$pkg/README.md'), text);
+  }
+}
+
 /// Everything that must pass before a release.
 Future<void> check() async {
   final cargo = _cargo();
@@ -186,7 +218,7 @@ Future<void> check() async {
   await _run(_flutter(), ['test'], cwd: example, env: env);
 }
 
-/// version → bindings → check → build → changelog → commit → tag.
+/// version → bindings → check → build → changelog → readme → commit → tag.
 Future<void> release(String version, {required bool tag}) async {
   if (tag && !_dryRun) {
     final status = await _output('git', ['status', '--porcelain'], cwd: _root);
@@ -200,6 +232,7 @@ Future<void> release(String version, {required bool tag}) async {
   await check();
   await buildEngines(const []);
   await changelog(version);
+  readme();
   if (!tag) {
     _log('release $version prepared (not committed: --no-tag)');
     return;

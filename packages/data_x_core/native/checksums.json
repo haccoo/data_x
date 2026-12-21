@@ -1,14 +1,14 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "files": {
-    "android-arm/libdata_x.so": "70213d6bed448a546a93e2af041e6dfa5f1277bb44eda318ae560bf0a6400ac6",
-    "android-arm64/libdata_x.so": "46f1dee0864deb2bc3cf896f2c5803be3a097b0401137ec28c61fd251ee0d99b",
-    "android-ia32/libdata_x.so": "820dbffcd55378b287736674afc7abe45759c97cbc46c5d8bb4f0bf0f5edc76f",
-    "android-x64/libdata_x.so": "a1f834c56297221ded007e38109b39e917b56452e2236c0d077c56efae9aa8a2",
-    "ios-arm64-sim/libdata_x.dylib": "806ccb38151eddab06874b0b476454eb2d5d390f55fcd2350e4bf4f54f5befd3",
-    "ios-arm64/libdata_x.dylib": "e23b434f9e31c46dcc3d05e172bb892717ee60d17db86c9e5e5c388be839551e",
-    "ios-x64-sim/libdata_x.dylib": "04669753d775f76347a76d64fdf7687ff10937f46e8af2988beb25175f08fbef",
-    "macos-arm64/libdata_x.dylib": "7f422e53418b8ed2e48a758cb9e37e6afd153245138d1d667c616f3b38d980d3",
-    "macos-x64/libdata_x.dylib": "7d2e23981d2e4a5c68a07e4d58b2a51d1847a2b2506dff0406e78ced5bd1abe3"
+    "android-arm/libdata_x.so": "ccc4112b32eb2ec38ec678c8cb2bd147ee10ea5b5c2caceb8f39fdd700684013",
+    "android-arm64/libdata_x.so": "b85357f9cf84152f7b6444f8643f50f2b7f863133e9bad98baf85b5aa355710b",
+    "android-ia32/libdata_x.so": "e632ffc35379701332329d0af5728db064c2467987092225b5dfecc9b7b36a1a",
+    "android-x64/libdata_x.so": "b3ca04f5a6fa1f72ae26683cfd492ab5b324aa8f2f80d8a9990bb848fe8d0c8f",
+    "ios-arm64-sim/libdata_x.dylib": "564d704bc465c08b1ad28696b389ab78733c06161c0da5f4fb1dd09babc74a6f",
+    "ios-arm64/libdata_x.dylib": "862a95b4f5fe30cfdc8f895792a78b7e245c828b865b8380e34ced8ddd3ebc44",
+    "ios-x64-sim/libdata_x.dylib": "6755c44aae8ae7aa71aedbdb2cb960babba4e581192038e8540981876238b108",
+    "macos-arm64/libdata_x.dylib": "24ae75dbf1159dfe8d9881f1a612bbab188d3f169f5d676de4228ecd748b968f",
+    "macos-x64/libdata_x.dylib": "c3079ab5f8839c8a2b3fb2ec7f139f0341d2f0848b07cb0068d1f7fd6c2d485f"
   }
 }

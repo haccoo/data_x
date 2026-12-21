@@ -347,13 +347,13 @@ this : super(name: 'vault', encryption: .key(() async => .passphrase(await askUs
 this : super(name: 'app');
 ```
 
-| | Key | Where it lives | Default directory |
+| | Key | Where it lives | Device backups |
 |---|---|---|---|
-| `.managed` | random 256-bit, created on first open | Keychain, Android Keystore, libsecret or DPAPI, never leaves the device | no-backup |
-| `.key(...)` | 32 raw bytes, or a passphrase derived with Argon2id | wherever you keep it; the callback runs on every open | backed up |
-| none | — | — | backed up |
+| `.managed` | random 256-bit, created on first open | Keychain, Android Keystore, libsecret or DPAPI, never leaves the device | always excluded |
+| `.key(...)` | 32 raw bytes, or a passphrase derived with Argon2id | wherever you keep it; the callback runs on every open | included |
+| none | — | — | included |
 
-`.managed` needs `data_x_flutter`, because pure Dart has nowhere to keep the key. `backup:` overrides the default directory.
+`.managed` needs `data_x_flutter`, because pure Dart has nowhere to keep the key. Its files never go into iCloud or Google backups: a file restored on a new phone without its key could not be opened. To keep any other database out of backups, such as a cache you can download again, pass `excludeFromBackup: true`.
 
 Pages are encrypted with AES-256-GCM, using a fresh nonce for each write and the page id as associated data. The WAL is encrypted too. A wrong key is rejected on open, without touching any data.
 

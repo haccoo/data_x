@@ -9,8 +9,7 @@
 import 'dart:typed_data';
 
 import 'package:flat_buffers/flat_buffers.dart' as fb;
-import 'package:objectbox/internal.dart'
-    as obx_int; // generated code can access "internal" functionality
+import 'package:objectbox/internal.dart' as obx_int; // generated code can access "internal" functionality
 import 'package:objectbox/objectbox.dart' as obx;
 
 import 'ob_user.dart';
@@ -24,18 +23,8 @@ final _entities = <obx_int.ModelEntity>[
     lastPropertyId: const obx_int.IdUid(5, 8987324539509777193),
     flags: 0,
     properties: <obx_int.ModelProperty>[
-      obx_int.ModelProperty(
-        id: const obx_int.IdUid(1, 3805119265245246494),
-        name: 'id',
-        type: 6,
-        flags: 129,
-      ),
-      obx_int.ModelProperty(
-        id: const obx_int.IdUid(2, 7181760334642228273),
-        name: 'name',
-        type: 9,
-        flags: 0,
-      ),
+      obx_int.ModelProperty(id: const obx_int.IdUid(1, 3805119265245246494), name: 'id', type: 6, flags: 129),
+      obx_int.ModelProperty(id: const obx_int.IdUid(2, 7181760334642228273), name: 'name', type: 9, flags: 0),
       obx_int.ModelProperty(
         id: const obx_int.IdUid(3, 503036972646483772),
         name: 'email',
@@ -50,12 +39,7 @@ final _entities = <obx_int.ModelEntity>[
         flags: 8,
         indexId: const obx_int.IdUid(2, 5279878600300276341),
       ),
-      obx_int.ModelProperty(
-        id: const obx_int.IdUid(5, 8987324539509777193),
-        name: 'tags',
-        type: 30,
-        flags: 0,
-      ),
+      obx_int.ModelProperty(id: const obx_int.IdUid(5, 8987324539509777193), name: 'tags', type: 30, flags: 0),
     ],
     relations: <obx_int.ModelRelation>[],
     backlinks: <obx_int.ModelBacklink>[],
@@ -66,18 +50,8 @@ final _entities = <obx_int.ModelEntity>[
     lastPropertyId: const obx_int.IdUid(2, 1994960043217187350),
     flags: 0,
     properties: <obx_int.ModelProperty>[
-      obx_int.ModelProperty(
-        id: const obx_int.IdUid(1, 4999368877570773545),
-        name: 'id',
-        type: 6,
-        flags: 129,
-      ),
-      obx_int.ModelProperty(
-        id: const obx_int.IdUid(2, 1994960043217187350),
-        name: 'data',
-        type: 23,
-        flags: 0,
-      ),
+      obx_int.ModelProperty(id: const obx_int.IdUid(1, 4999368877570773545), name: 'id', type: 6, flags: 129),
+      obx_int.ModelProperty(id: const obx_int.IdUid(2, 1994960043217187350), name: 'data', type: 23, flags: 0),
     ],
     relations: <obx_int.ModelRelation>[],
     backlinks: <obx_int.ModelBacklink>[],
@@ -148,9 +122,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
       objectToFB: (ObUser object, fb.Builder fbb) {
         final nameOffset = fbb.writeString(object.name);
         final emailOffset = fbb.writeString(object.email);
-        final tagsOffset = fbb.writeList(
-          object.tags.map(fbb.writeString).toList(growable: false),
-        );
+        final tagsOffset = fbb.writeList(object.tags.map(fbb.writeString).toList(growable: false));
         fbb.startTable(6);
         fbb.addInt64(0, object.id);
         fbb.addOffset(1, nameOffset);
@@ -163,35 +135,15 @@ obx_int.ModelDefinition getObjectBoxModel() {
       objectFromFB: (obx.Store store, ByteData fbData) {
         final buffer = fb.BufferContext(fbData);
         final rootOffset = buffer.derefObject(0);
-        final idParam = const fb.Int64Reader().vTableGet(
-          buffer,
-          rootOffset,
-          4,
-          0,
-        );
-        final nameParam = const fb.StringReader(
-          asciiOptimization: true,
-        ).vTableGet(buffer, rootOffset, 6, '');
-        final emailParam = const fb.StringReader(
-          asciiOptimization: true,
-        ).vTableGet(buffer, rootOffset, 8, '');
-        final ageParam = const fb.Int64Reader().vTableGet(
-          buffer,
-          rootOffset,
-          10,
-          0,
-        );
+        final idParam = const fb.Int64Reader().vTableGet(buffer, rootOffset, 4, 0);
+        final nameParam = const fb.StringReader(asciiOptimization: true).vTableGet(buffer, rootOffset, 6, '');
+        final emailParam = const fb.StringReader(asciiOptimization: true).vTableGet(buffer, rootOffset, 8, '');
+        final ageParam = const fb.Int64Reader().vTableGet(buffer, rootOffset, 10, 0);
         final tagsParam = const fb.ListReader<String>(
           fb.StringReader(asciiOptimization: true),
           lazy: false,
         ).vTableGet(buffer, rootOffset, 12, []);
-        final object = ObUser(
-          id: idParam,
-          name: nameParam,
-          email: emailParam,
-          age: ageParam,
-          tags: tagsParam,
-        );
+        final object = ObUser(id: idParam, name: nameParam, email: emailParam, age: ageParam, tags: tagsParam);
 
         return object;
       },
@@ -215,17 +167,9 @@ obx_int.ModelDefinition getObjectBoxModel() {
       objectFromFB: (obx.Store store, ByteData fbData) {
         final buffer = fb.BufferContext(fbData);
         final rootOffset = buffer.derefObject(0);
-        final idParam = const fb.Int64Reader().vTableGet(
-          buffer,
-          rootOffset,
-          4,
-          0,
-        );
+        final idParam = const fb.Int64Reader().vTableGet(buffer, rootOffset, 4, 0);
         final dataParam =
-            const fb.Uint8ListReader(
-                  lazy: false,
-                ).vTableGet(buffer, rootOffset, 6, Uint8List(0))
-                as Uint8List;
+            const fb.Uint8ListReader(lazy: false).vTableGet(buffer, rootOffset, 6, Uint8List(0)) as Uint8List;
         final object = ObBlob(id: idParam, data: dataParam);
 
         return object;
@@ -239,40 +183,26 @@ obx_int.ModelDefinition getObjectBoxModel() {
 /// [ObUser] entity fields to define ObjectBox queries.
 class ObUser_ {
   /// See [ObUser.id].
-  static final id = obx.QueryIntegerProperty<ObUser>(
-    _entities[0].properties[0],
-  );
+  static final id = obx.QueryIntegerProperty<ObUser>(_entities[0].properties[0]);
 
   /// See [ObUser.name].
-  static final name = obx.QueryStringProperty<ObUser>(
-    _entities[0].properties[1],
-  );
+  static final name = obx.QueryStringProperty<ObUser>(_entities[0].properties[1]);
 
   /// See [ObUser.email].
-  static final email = obx.QueryStringProperty<ObUser>(
-    _entities[0].properties[2],
-  );
+  static final email = obx.QueryStringProperty<ObUser>(_entities[0].properties[2]);
 
   /// See [ObUser.age].
-  static final age = obx.QueryIntegerProperty<ObUser>(
-    _entities[0].properties[3],
-  );
+  static final age = obx.QueryIntegerProperty<ObUser>(_entities[0].properties[3]);
 
   /// See [ObUser.tags].
-  static final tags = obx.QueryStringVectorProperty<ObUser>(
-    _entities[0].properties[4],
-  );
+  static final tags = obx.QueryStringVectorProperty<ObUser>(_entities[0].properties[4]);
 }
 
 /// [ObBlob] entity fields to define ObjectBox queries.
 class ObBlob_ {
   /// See [ObBlob.id].
-  static final id = obx.QueryIntegerProperty<ObBlob>(
-    _entities[1].properties[0],
-  );
+  static final id = obx.QueryIntegerProperty<ObBlob>(_entities[1].properties[0]);
 
   /// See [ObBlob.data].
-  static final data = obx.QueryByteVectorProperty<ObBlob>(
-    _entities[1].properties[1],
-  );
+  static final data = obx.QueryByteVectorProperty<ObBlob>(_entities[1].properties[1]);
 }

@@ -491,10 +491,31 @@ final class NativeTxn._(final NativeDatabase db, final Pointer<dx.DxTxn> _txn, f
     _setBound(0, lower, 0);
     _setBound(1, upper, lower.key?.length ?? 0);
     final rc = index == null
-        ? dx.dx_scan(_handle, name, nameLen, db._bounds, db._bounds + 1, reverse ? 1 : 0, offset, limit, db._outPtr,
-            db._outLen)
-        : dx.dx_index_scan(_handle, name, nameLen, index, db._bounds, db._bounds + 1, reverse ? 1 : 0, offset, limit,
-            db._outPtr, db._outLen);
+        ? dx.dx_scan(
+            _handle,
+            name,
+            nameLen,
+            db._bounds,
+            db._bounds + 1,
+            reverse ? 1 : 0,
+            offset,
+            limit,
+            db._outPtr,
+            db._outLen,
+          )
+        : dx.dx_index_scan(
+            _handle,
+            name,
+            nameLen,
+            index,
+            db._bounds,
+            db._bounds + 1,
+            reverse ? 1 : 0,
+            offset,
+            limit,
+            db._outPtr,
+            db._outLen,
+          );
     check(rc);
     final out = db._outPtr.value.asTypedList(db._outLen.value);
     final view = ByteData.sublistView(out);
@@ -537,12 +558,9 @@ final class NativeTxn._(final NativeDatabase db, final Pointer<dx.DxTxn> _txn, f
     if (rc == dx.DX_NOT_FOUND) return null;
     final idx = _borrowed();
     final r = info.ref;
-    return CollectionInfo(
-      r.kind,
-      r.count,
-      r.next_id,
-      {for (var i = 0; i + 1 < idx.length; i += 2) idx[i]: idx[i + 1] != 0},
-    );
+    return CollectionInfo(r.kind, r.count, r.next_id, {
+      for (var i = 0; i + 1 < idx.length; i += 2) idx[i]: idx[i + 1] != 0,
+    });
   });
 
   /// Applies a packed write batch; returns one little-endian u64 per op.
@@ -566,15 +584,11 @@ final class NativeTxn._(final NativeDatabase db, final Pointer<dx.DxTxn> _txn, f
     final h = _handle;
     _done = true;
     check(
-      dx.dx_txn_commit(
-        h,
-        switch (sync) {
-          null => -1,
-          false => 0,
-          true => 1,
-        },
-        db._txnIds,
-      ),
+      dx.dx_txn_commit(h, switch (sync) {
+        null => -1,
+        false => 0,
+        true => 1,
+      }, db._txnIds),
     );
     return db._txnIds.value;
   }
@@ -592,6 +606,7 @@ final class CollectionInfo(
   final int kind,
   final int count,
   final int nextId,
+
   /// index id → unique
   final Map<int, bool> indexes,
 );

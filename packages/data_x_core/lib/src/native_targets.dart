@@ -139,5 +139,4 @@ Map<String, String> cargoPath(String cargo) {
 }
 
 /// Reads `version:` from a pubspec.yaml.
-String? pubspecVersion(String pubspec) =>
-    RegExp(r'^version:\s*(\S+)', multiLine: true).firstMatch(pubspec)?.group(1);
+String? pubspecVersion(String pubspec) => RegExp(r'^version:\s*(\S+)', multiLine: true).firstMatch(pubspec)?.group(1);

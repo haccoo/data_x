@@ -24,7 +24,10 @@ void main() {
     final box = db.box<String, Object?>('settings');
     await box.put('theme', 'dark');
     box.putSync('volume', 0.5);
-    await box.putAll({'list': [1, 2, 3], 'map': {'a': 1}});
+    await box.putAll({
+      'list': [1, 2, 3],
+      'map': {'a': 1},
+    });
 
     expect(await box.get('theme'), 'dark');
     expect(box.getSync('volume'), 0.5);
@@ -225,7 +228,10 @@ void main() {
     final path = '${dir.path}/t.dx';
     final box = db.box<int, Uint8List>('blobs');
     box.putAllSync({for (var i = 0; i < 400; i++) i: Uint8List(3000)..fillRange(0, 3000, i % 251)});
-    box.deleteAllSync([for (var i = 0; i < 400; i++) if (i % 4 != 0) i]);
+    box.deleteAllSync([
+      for (var i = 0; i < 400; i++)
+        if (i % 4 != 0) i,
+    ]);
     db.checkpoint();
     final before = File(path).lengthSync();
 
@@ -291,10 +297,7 @@ void main() {
     expect(String.fromCharCodes(File(path).readAsBytesSync()).contains('TOP-SECRET'), isFalse);
 
     await expectLater(DataX.open(path), throwsA(isA<KeyRequiredException>()));
-    await expectLater(
-      DataX.open(path, key: EncryptionKey.raw(Uint8List(32))),
-      throwsA(isA<WrongKeyException>()),
-    );
+    await expectLater(DataX.open(path, key: EncryptionKey.raw(Uint8List(32))), throwsA(isA<WrongKeyException>()));
     final again = await DataX.open(path, key: EncryptionKey.raw(key));
     expect(again.box<String, String>('secrets').getSync('token'), 'TOP-SECRET-VALUE');
     await again.close();

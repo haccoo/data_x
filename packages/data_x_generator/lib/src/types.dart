@@ -100,7 +100,8 @@ final class ListType(super.dartType, final StoredType element, {required final b
   }
 
   @override
-  String get defaultValue => isSet ? '<${element.dartType.getDisplayString()}>{}' : '<${element.dartType.getDisplayString()}>[]';
+  String get defaultValue =>
+      isSet ? '<${element.dartType.getDisplayString()}>{}' : '<${element.dartType.getDisplayString()}>[]';
 }
 
 final class MapType(super.dartType, final StoredType key, final StoredType value) extends StoredType {
@@ -180,10 +181,12 @@ StoredType storedTypeOf(DartType type, Element where, void Function(ClassElement
 final class IndexEncoding(
   /// Statement writing the non-null value expression to IndexKeyWriter `w`.
   final String Function(String v) write,
+
   /// First and last type tag the encoded keys start with.
   final int firstTag,
   final int lastTag,
   final String fingerprint, {
+
   /// Whether index order is meaningful (range conditions are generated).
   final bool ordered = true,
 });

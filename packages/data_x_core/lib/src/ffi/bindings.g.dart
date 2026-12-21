@@ -11,24 +11,13 @@ library;
 import 'dart:ffi' as ffi;
 
 /// Verifies every page of the current snapshot (expensive).
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxIntegrity>)
->()
-external int dx_check_integrity(
-  ffi.Pointer<DxDatabase> db,
-  ffi.Pointer<DxIntegrity> out,
-);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxIntegrity>)>()
+external int dx_check_integrity(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxIntegrity> out);
 
 /// Copies the WAL into the main file. `out_done` is 0 when skipped because readers
 /// were active (only possible with `wait == 0`).
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Uint8, ffi.Pointer<ffi.Uint8>)
->()
-external int dx_checkpoint(
-  ffi.Pointer<DxDatabase> db,
-  int wait,
-  ffi.Pointer<ffi.Uint8> out_done,
-);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Uint8, ffi.Pointer<ffi.Uint8>)>()
+external int dx_checkpoint(ffi.Pointer<DxDatabase> db, int wait, ffi.Pointer<ffi.Uint8> out_done);
 
 /// Releases a handle. The engine closes (checkpointing the WAL) when the last
 /// handle and the last transaction are gone. Pending async writes finish first.
@@ -57,13 +46,9 @@ external int dx_collection_info(
 );
 
 /// Names of every collection: `count u32` then repeated `kind u8 | len u16 | name`.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<DxTxn>,
-    ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-    ffi.Pointer<ffi.Size>,
-  )
->(isLeaf: true)
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxTxn>, ffi.Pointer<ffi.Pointer<ffi.Uint8>>, ffi.Pointer<ffi.Size>)>(
+  isLeaf: true,
+)
 external int dx_collections(
   ffi.Pointer<DxTxn> txn,
   ffi.Pointer<ffi.Pointer<ffi.Uint8>> out_ptr,
@@ -73,13 +58,8 @@ external int dx_collections(
 /// Shrinks the file to the pages in use. Blocks: first until async batches
 /// already queued on this handle have committed, then for the writer slot, and
 /// at the end until active readers (of any handle) have finished.
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxCompaction>)
->()
-external int dx_compact(
-  ffi.Pointer<DxDatabase> db,
-  ffi.Pointer<DxCompaction> out,
-);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxCompaction>)>()
+external int dx_compact(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxCompaction> out);
 
 /// Counts the entries of a range without returning them: the primary keys when
 /// `index < 0`, otherwise index `index` (0–255). With `distinct != 0` entries that
@@ -193,11 +173,7 @@ external ffi.Pointer<ffi.Char> dx_last_error();
 /// Opens (or creates) a database. Opening the same path again in this process
 /// returns another handle to the same engine instance; the key must match.
 @ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<DxOpenOptions>,
-    ffi.Pointer<ffi.Pointer<DxDatabase>>,
-  )
+  ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<DxOpenOptions>, ffi.Pointer<ffi.Pointer<DxDatabase>>)
 >()
 external int dx_open(
   ffi.Pointer<ffi.Char> path,
@@ -251,37 +227,19 @@ external void dx_txn_abort(ffi.Pointer<DxTxn> txn);
 
 /// Starts a transaction. `write != 0` first waits until async batches submitted
 /// earlier have committed, then for the single writer slot.
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<DxDatabase>,
-    ffi.Uint8,
-    ffi.Pointer<ffi.Pointer<DxTxn>>,
-  )
->()
-external int dx_txn_begin(
-  ffi.Pointer<DxDatabase> db,
-  int write,
-  ffi.Pointer<ffi.Pointer<DxTxn>> out,
-);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Uint8, ffi.Pointer<ffi.Pointer<DxTxn>>)>()
+external int dx_txn_begin(ffi.Pointer<DxDatabase> db, int write, ffi.Pointer<ffi.Pointer<DxTxn>> out);
 
 /// Commits a write transaction (or ends a read transaction) and frees the handle.
 /// `sync`: -1 = database default, 0 = defer fsync, 1 = fsync now. `out_txn`
 /// (may be NULL) receives the id of the committed transaction, or the
 /// snapshot's id when nothing changed (always for a read transaction).
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<DxTxn>, ffi.Int8, ffi.Pointer<ffi.Uint64>)
->()
-external int dx_txn_commit(
-  ffi.Pointer<DxTxn> txn,
-  int sync,
-  ffi.Pointer<ffi.Uint64> out_txn,
-);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxTxn>, ffi.Int8, ffi.Pointer<ffi.Uint64>)>()
+external int dx_txn_commit(ffi.Pointer<DxTxn> txn, int sync, ffi.Pointer<ffi.Uint64> out_txn);
 
 /// Id of the last committed transaction visible to `txn` (for a write
 /// transaction: the one it started from).
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxTxn>, ffi.Pointer<ffi.Uint64>)>(
-  isLeaf: true,
-)
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxTxn>, ffi.Pointer<ffi.Uint64>)>(isLeaf: true)
 external int dx_txn_id(ffi.Pointer<DxTxn> txn, ffi.Pointer<ffi.Uint64> out);
 
 /// Engine version as a NUL-terminated string.

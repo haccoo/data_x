@@ -17,7 +17,10 @@ final class const BenchConfig({
   final int blobBytes = 1024 * 1024,
 });
 
-enum Unit(final String label) { ms('ms'), mib('MB') }
+enum Unit(final String label) {
+  ms('ms'),
+  mib('MB'),
+}
 
 /// Every reported value, in report order. The first block is the fixed list
 /// every report carries; [extra] rows are further CRUD and query workloads.

@@ -30,8 +30,7 @@ abstract final class QStart implements QAfterWhere {}
 final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final Map<String, int> _indexIds) {
   String get name => schema.name;
 
-  int _indexId(String name) =>
-      _indexIds[name] ?? (throw ArgumentError('data_x: no index "$name" on ${schema.name}'));
+  int _indexId(String name) => _indexIds[name] ?? (throw ArgumentError('data_x: no index "$name" on ${schema.name}'));
 
   T _decode(Uint8List key, Uint8List value) => schema.decode(schema.idKind.decode(key), RecordReader.of(value));
 
@@ -643,9 +642,7 @@ final class _Loader<T>(final _Graph graph, final EntityTable<T> table, final Lis
     final inverse = link.inverse;
     for (var i = 0; i < rows.length; i++) {
       final parent = rows[i];
-      final list = <E>[
-        for (final pk in perRow[i]) ?byId[targetKind.decode(pk)],
-      ];
+      final list = <E>[for (final pk in perRow[i]) ?byId[targetKind.decode(pk)]];
       (parent as DxLinked).$dxSetLink(slot, list);
       graph._markComplete(parent as Object, slot);
       if (inverse != null) {

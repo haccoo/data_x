@@ -72,8 +72,12 @@ final class OpBatch {
   }
 
   /// Puts [key] → value written by [value]; [indexKeys] are (index id, key) pairs.
-  void put(String collection, Uint8List key, void Function(BytesWriter w) value,
-      [List<(int, Uint8List)> indexKeys = const []]) {
+  void put(
+    String collection,
+    Uint8List key,
+    void Function(BytesWriter w) value, [
+    List<(int, Uint8List)> indexKeys = const [],
+  ]) {
     _op(dx.DX_OP_PUT, collection);
     _w
       ..u32(key.length)

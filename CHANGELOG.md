@@ -6,6 +6,16 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## 0.1.1 - 2026-12-21
+
+### Flutter
+- First release of `data_x_flutter` on pub.dev; it now depends on the published `data_x_core`.
+- `backup:` is replaced by `excludeFromBackup:` (default false). Databases with a managed key are always kept out of device backups, because their key cannot be restored.
+
+### Tooling and docs
+- The package pages on pub.dev now show the full project README, with links and images that work there.
+- `data_x_core` and `data_x_generator` have examples; code is formatted at a page width of 120.
+
 ## 0.1.0 - 2026-12-21
 
 **First beta release.** See the [README](https://github.com/hakanberkbalcilar/data_x#readme) for what data_x does. The public API may still change before 1.0.

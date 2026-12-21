@@ -27,7 +27,8 @@ Future<void> main() async {
     output: Output(
       dart: DartOutput(path: packageRoot.resolve('lib/src/ffi/bindings.g.dart')),
       style: const NativeExternalBindings(assetId: 'package:data_x_core/data_x'),
-      preamble: '// Native bindings to the data_x engine. Generated; do not edit.\n'
+      preamble:
+          '// Native bindings to the data_x engine. Generated; do not edit.\n'
           '// ignore_for_file: type=lint, unused_field\n',
       commentType: const CommentType(CommentStyle.any, CommentLength.full),
     ),

@@ -204,8 +204,7 @@ final class IncludeSpec<T>(final LinkDef<T> link, final List<IncludeSpec<Object?
 
 /// Relations to load below an included relation, built by the generated
 /// `includeX()` methods: `includePassengers((p) => p.includeLicense())`.
-final class Include<T>._(final List<IncludeSpec<T>> _specs) {
-}
+final class Include<T>._(final List<IncludeSpec<T>> _specs) {}
 
 /// [link] with the relations [nested] asks for below it (generated code).
 IncludeSpec<T> $dxSpec<T, E>(LinkDef<T> link, Include<E> Function(Include<E> include)? nested) =>

@@ -40,7 +40,8 @@ class const User({
 }) extends Entity<int>;
 
 /// Backlink: every Member whose `teamId` is this team's id.
-class const Team({super.id = 0, required final String title, final List<Member> members = const []}) extends Entity<int>;
+class const Team({super.id = 0, required final String title, final List<Member> members = const []})
+    extends Entity<int>;
 
 /// Forward link through `teamId`.
 class const Member({super.id = 0, required final int teamId, required final String nick, final Team? team})
@@ -50,8 +51,12 @@ class const Member({super.id = 0, required final int teamId, required final Stri
 class const Customer({required super.id, required final String name, final List<Invoice> invoices = const []})
     extends Entity<String>;
 
-class const Invoice({super.id = 0, required final String customerId, required final double total, final Customer? customer})
-    extends Entity<int>;
+class const Invoice({
+  super.id = 0,
+  required final String customerId,
+  required final double total,
+  final Customer? customer,
+}) extends Entity<int>;
 
 /// Nested relations: car → passengers → (country → cities, license).
 class const Car({super.id = 0, required final String name, final List<Passenger> passengers = const []})

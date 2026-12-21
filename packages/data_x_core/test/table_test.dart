@@ -58,7 +58,11 @@ void main() {
     expect(await db.users.deleteAll([1, 3, 999]), 2);
     expect(await db.users.deleteAll(), 3, reason: 'no ids: everything');
     expect(db.users.query().countSync(), 0);
-    expect(db.users.putSync(const User(email: 'z@x.io', name: 'Z')).id, 102, reason: 'the sequence survives');
+    expect(
+      db.users.putSync(const User(email: 'z@x.io', name: 'Z')).id,
+      102,
+      reason: 'the sequence survives',
+    );
   });
 
   test('unique index rejects duplicates atomically', () {
@@ -87,10 +91,11 @@ void main() {
     expect(names(q().tagsElementEqualTo('code').getSync()), ['Ada', 'Alan', 'Grace']);
     expect(q().tagsElementEqualTo('code').countSync(), 3);
     expect(q().ageBetween(30, 50).filter((u) => u.name.startsWith('Al')).countSync(), 1);
-    expect(
-      names(q().filter((u) => u.name.length > 3).sortBy((u) => u.age, descending: true).getSync()),
-      ['Grace', 'Alan', 'Linus'],
-    );
+    expect(names(q().filter((u) => u.name.length > 3).sortBy((u) => u.age, descending: true).getSync()), [
+      'Grace',
+      'Alan',
+      'Linus',
+    ]);
     expect(names(q().getSync(limit: 2, skip: 1)), ['Alan', 'Grace'], reason: 'paged in the engine');
     expect(names(q().filter((u) => u.age != null).getSync(limit: 1, skip: 1)), ['Alan'], reason: 'paged in Dart');
     expect(names(q().idBetween(2, 3).getSync()), ['Alan', 'Grace']);
@@ -111,18 +116,15 @@ void main() {
       Member(teamId: teams[0].id, nick: 'wal'),
     ]);
     final loaded = await db.teams.query().includeMembers().get();
-    expect(
-      loaded.map((t) => '${t.title}: ${t.members.map((m) => m.nick).join(',')}'),
-      ['Engine: rust,wal', 'Docs: ink'],
-    );
+    expect(loaded.map((t) => '${t.title}: ${t.members.map((m) => m.nick).join(',')}'), [
+      'Engine: rust,wal',
+      'Docs: ink',
+    ]);
     final members = await db.members.query().includeTeam().get();
     expect(members.map((m) => m.team!.title), ['Engine', 'Docs', 'Engine']);
     expect((await db.members.query().getById(1))!.team, isNull, reason: 'links load only when included');
     expect(db.teams.query().includeMembers().getByIdSync(2)!.members.single.nick, 'ink');
-    expect(
-      db.members.query().includeTeam().getByIdsSync([3, 9]).map((m) => m?.team?.title),
-      ['Engine', null],
-    );
+    expect(db.members.query().includeTeam().getByIdsSync([3, 9]).map((m) => m?.team?.title), ['Engine', null]);
   });
 
   test('query watch re-runs after commits', () async {
@@ -234,7 +236,8 @@ void main() {
 }
 
 /// Built at top level so the closure captures nothing but [path].
-Future<List<String>> Function() _isolateTask(String path) => () => _writeFromIsolate(path);
+Future<List<String>> Function() _isolateTask(String path) =>
+    () => _writeFromIsolate(path);
 
 Future<List<String>> _writeFromIsolate(String path) async {
   final other = TestDatabase(path);

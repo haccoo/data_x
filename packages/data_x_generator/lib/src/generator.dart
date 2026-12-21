@@ -96,7 +96,9 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
     }
     attachIndexes(entities.where((e) => idTypes.containsKey(e.className)).toList(), config);
     config.checkAllUsed(context.name!);
-    final allModels = {for (final m in [...entities, ...values.values]) m.className: m};
+    final allModels = {
+      for (final m in [...entities, ...values.values]) m.className: m,
+    };
     _models = allModels;
     for (final c in boxTypes) {
       boxValues.add(allModels[c.name]!);
@@ -309,13 +311,13 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
   /// same instances.
   void _linked(ClassModel m) {
     final c = m.className;
-    final args = [
-      for (final p in m.params) p.named ? '${p.name}: e.${p.name}' : 'e.${p.name}',
-    ].join(', ');
+    final args = [for (final p in m.params) p.named ? '${p.name}: e.${p.name}' : 'e.${p.name}'].join(', ');
     String typeOf(LinkModel l) => m.params.firstWhere((p) => p.name == l.field).typeCode;
     b.writeln('/// [$c] with relations filled in by data_x after loading (generated).');
     b.writeln('final class _\$${c}Linked($c e) extends $c implements DxLinked {');
-    b.writeln('  this : ${[for (var j = 0; j < m.links.length; j++) '_l$j = e.${m.links[j].field}'].join(', ')}, super($args);\n');
+    b.writeln(
+      '  this : ${[for (var j = 0; j < m.links.length; j++) '_l$j = e.${m.links[j].field}'].join(', ')}, super($args);\n',
+    );
     for (var j = 0; j < m.links.length; j++) {
       final l = m.links[j];
       b.writeln('  ${typeOf(l)} _l$j;\n');
