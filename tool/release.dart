@@ -3,7 +3,7 @@
 //   dart run tool/release.dart version <x.y.z>     set the version everywhere
 //   dart run tool/release.dart bindings            regenerate data_x.h and the Dart bindings
 //   dart run tool/release.dart build [targets]     build prebuilt engines + checksums.json
-//   dart run tool/release.dart changelog <x.y.z>   add a CHANGELOG section from git history
+//   dart run tool/release.dart changelog <x.y.z>   date the Unreleased CHANGELOG section, copy it to the packages
 //   dart run tool/release.dart check               fmt, clippy, cargo test, analyze, tests
 //   dart run tool/release.dart release <x.y.z>     all of the above, then commit and tag
 //
@@ -32,7 +32,10 @@ late final bool _dryRun;
 
 Future<void> main(List<String> args) async {
   _dryRun = args.contains('--dry-run');
-  final rest = [for (final a in args) if (!a.startsWith('--')) a];
+  final rest = [
+    for (final a in args)
+      if (!a.startsWith('--')) a,
+  ];
   if (rest.isEmpty) _fail(_usage);
   final [command, ...params] = rest;
   try {
@@ -74,11 +77,7 @@ Future<void> setVersion(String version) async {
     null,
     replace: (m) => '${m[1]}"$version"',
   );
-  _rewrite(
-    'packages/data_x_core/lib/src/version.dart',
-    RegExp(r"dataXVersion = '[^']*'"),
-    "dataXVersion = '$version'",
-  );
+  _rewrite('packages/data_x_core/lib/src/version.dart', RegExp(r"dataXVersion = '[^']*'"), "dataXVersion = '$version'");
   await _run(_cargo(), ['update', '--workspace', '--offline'], cwd: _p('native'), env: cargoPath(_cargo()));
   _log('version set to $version');
 }
@@ -87,14 +86,12 @@ Future<void> setVersion(String version) async {
 Future<void> bindings() async {
   final cbindgen = _which('cbindgen') ?? _fail('cbindgen not found (cargo install cbindgen)');
   // cbindgen reads the crate from the working directory.
-  await _run(cbindgen, [
-    '--config',
-    'cbindgen.toml',
-    '--crate',
-    'data_x_ffi',
-    '--output',
-    '../../include/data_x.h',
-  ], cwd: _p('native/crates/data_x_ffi'), env: cargoPath(_cargo()));
+  await _run(
+    cbindgen,
+    ['--config', 'cbindgen.toml', '--crate', 'data_x_ffi', '--output', '../../include/data_x.h'],
+    cwd: _p('native/crates/data_x_ffi'),
+    env: cargoPath(_cargo()),
+  );
   await _run(_dart(), ['run', 'tool/ffigen.dart'], cwd: _p('packages/data_x_core'));
 }
 
@@ -113,14 +110,13 @@ Future<void> buildEngines(List<String> names) async {
       ? jsonDecode(sumsFile.readAsStringSync()) as Map<String, Object?>
       : const <String, Object?>{};
   // A new version starts a fresh set: never mix binaries of two versions.
-  final files = <String, Object?>{
-    if (previous['version'] == version) ...?(previous['files'] as Map<String, Object?>?),
-  };
+  final files = <String, Object?>{if (previous['version'] == version) ...?(previous['files'] as Map<String, Object?>?)};
 
-  final installed = (await _output(_rustup(), ['target', 'list', '--installed'], env: cargoPath(cargo)))
-      .split('\n')
-      .map((s) => s.trim())
-      .toSet();
+  final installed = (await _output(_rustup(), [
+    'target',
+    'list',
+    '--installed',
+  ], env: cargoPath(cargo))).split('\n').map((s) => s.trim()).toSet();
   for (final t in targets) {
     if (!installed.contains(t.triple)) {
       await _run(_rustup(), ['target', 'add', t.triple], env: cargoPath(cargo));
@@ -130,7 +126,10 @@ Future<void> buildEngines(List<String> names) async {
       cargo,
       cargoBuildArgs(t, targetDir),
       cwd: _p('native'),
-      env: {...cargoEnv(t, android: android), ...cargoPath(cargo)},
+      env: {
+        ...cargoEnv(t, android: android),
+        ...cargoPath(cargo),
+      },
     );
     final dest = File(_p('packages/data_x_core/native/${t.prebuilt}'));
     if (_dryRun) continue;
@@ -145,26 +144,28 @@ Future<void> buildEngines(List<String> names) async {
   _log('wrote ${sumsFile.path.substring(_root.length + 1)} (${sorted.length} binaries)');
 }
 
-/// Prepends a `## <version>` section to each package's CHANGELOG with the
-/// subjects of the commits since the last tag that touched it.
+/// Turns the `## Unreleased` section of the root CHANGELOG.md (kept by hand:
+/// every change adds its entry there) into `## <version> - <date>`, then
+/// copies the file to each package, where pub.dev shows it.
 Future<void> changelog(String version) async {
-  final last = await _lastTag();
-  final range = last == null ? 'HEAD' : '$last..HEAD';
-  for (final pkg in _packages) {
-    final paths = ['packages/$pkg', if (pkg == 'data_x_core') 'native'];
-    final log = await _output('git', ['log', '--no-merges', '--format=%s', range, '--', ...paths], cwd: _root);
-    final entries = [for (final l in log.split('\n')) if (l.trim().isNotEmpty) '- ${l.trim()}'];
-    if (entries.isEmpty) entries.add('- Version bump (no changes in this package).');
-    final file = File(_p('packages/$pkg/CHANGELOG.md'));
-    var existing = file.existsSync() ? file.readAsStringSync() : '';
-    if (existing.contains('## $version\n')) {
-      _log('${file.path.substring(_root.length + 1)} already has $version');
-      continue;
+  final root = File(_p('CHANGELOG.md'));
+  if (!root.existsSync()) _fail('CHANGELOG.md is missing');
+  var text = root.readAsStringSync();
+  if (!text.contains('\n## $version ')) {
+    final start = text.indexOf('## Unreleased\n');
+    final next = start < 0 ? -1 : text.indexOf('\n## ', start + 1);
+    final body = start < 0 ? '' : text.substring(start + 14, next < 0 ? text.length : next);
+    if (body.trim().isEmpty) {
+      _fail('CHANGELOG.md has no entries under "## Unreleased"');
     }
-    // Drop the template placeholder of never-released packages.
-    if (existing.contains('TODO: Describe initial release.')) existing = '';
-    final section = '## $version\n\n${entries.join('\n')}\n';
-    _write(file.path, existing.isEmpty ? section : '$section\n$existing');
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    text = text.replaceFirst('## Unreleased\n', '## $version - $date\n');
+    _write(root.path, text);
+  } else {
+    _log('CHANGELOG.md already has $version');
+  }
+  for (final pkg in _packages) {
+    _write(_p('packages/$pkg/CHANGELOG.md'), text);
   }
 }
 
@@ -231,9 +232,8 @@ String _currentVersion() {
   final versions = {
     for (final pkg in _packages) pubspecVersion(File(_p('packages/$pkg/pubspec.yaml')).readAsStringSync()),
   };
-  final cargo = RegExp(
-    r'\[workspace\.package\][^\[]*?\nversion\s*=\s*"([^"]*)"',
-  ).firstMatch(File(_p('native/Cargo.toml')).readAsStringSync())?[1];
+  final cargo = RegExp(r'\[workspace\.package\][^\[]*?\nversion\s*=\s*"([^"]*)"')
+      .firstMatch(File(_p('native/Cargo.toml')).readAsStringSync())?[1];
   if (versions.length != 1 || versions.single != cargo) {
     _fail('versions disagree (pubspecs: $versions, Cargo: $cargo); run `version` first');
   }
@@ -243,9 +243,7 @@ String _currentVersion() {
 List<NativeTarget> _selectTargets(List<String> names) {
   if (names.contains('all')) return nativeTargets;
   if (names.isNotEmpty) {
-    return [
-      for (final n in names) nativeTargets.where((t) => t.dir == n).firstOrNull ?? _fail('unknown target $n'),
-    ];
+    return [for (final n in names) nativeTargets.where((t) => t.dir == n).firstOrNull ?? _fail('unknown target $n')];
   }
   final hostOs = Platform.isMacOS
       ? {'macos', 'ios'}
@@ -296,11 +294,6 @@ AndroidToolchain _androidToolchain() {
   return AndroidToolchain(clang, '$bin/llvm-ar$exe', prebuiltAndroidApi);
 }
 
-Future<String?> _lastTag() async {
-  final result = await Process.run('git', ['describe', '--tags', '--abbrev=0'], workingDirectory: _root);
-  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
-}
-
 String _cargo() => findCargo() ?? _fail('cargo not found');
 String _rustup() => '${File(_cargo()).parent.path}/rustup${Platform.isWindows ? '.exe' : ''}';
 String _dart() => Platform.resolvedExecutable;
@@ -328,7 +321,10 @@ void _rewrite(String relative, RegExp pattern, String? replacement, {String Func
   final file = File(_p(relative));
   final text = file.readAsStringSync();
   if (!pattern.hasMatch(text)) _fail('pattern not found in $relative');
-  _write(file.path, replace != null ? text.replaceFirstMapped(pattern, replace) : text.replaceFirst(pattern, replacement!));
+  _write(
+    file.path,
+    replace != null ? text.replaceFirstMapped(pattern, replace) : text.replaceFirst(pattern, replacement!),
+  );
 }
 
 void _write(String path, String content) {
@@ -361,7 +357,13 @@ Future<void> _run(String exe, List<String> args, {String? cwd, Map<String, Strin
 }
 
 Future<String> _output(String exe, List<String> args, {String? cwd, Map<String, String>? env}) async {
-  final r = await Process.run(exe, args, workingDirectory: cwd ?? _root, environment: env, runInShell: Platform.isWindows);
+  final r = await Process.run(
+    exe,
+    args,
+    workingDirectory: cwd ?? _root,
+    environment: env,
+    runInShell: Platform.isWindows,
+  );
   if (r.exitCode != 0) _fail('`$exe ${args.join(' ')}` failed: ${r.stderr}');
   return r.stdout as String;
 }

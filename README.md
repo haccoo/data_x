@@ -1,6 +1,11 @@
-# data_x
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo-light.svg" alt="data_x" width="420">
+  </picture>
+</p>
 
-**A fast, crash-safe document database for Flutter and Dart, with a storage engine written in Rust.**
+<p align="center"><strong>A fast, crash-safe document database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
 
 data_x gives you two ways to store data on one engine:
 
@@ -39,6 +44,7 @@ identical(cars.first.passengers.first.car, cars.first); // true
 - [Example app](#example-app)
 - [Development](#development)
 - [Status](#status)
+- [A confession](#a-confession)
 
 ---
 
@@ -66,32 +72,32 @@ data_x is compared with **Hive CE** and **ObjectBox**, two popular local databas
 
 | Metric | Hive CE | data_x Box | data_x Table | ObjectBox |
 | --- | ---: | ---: | ---: | ---: |
-| Batch write (10,000 objects, one transaction) | 7.30 | $\color{green}{\textbf{5.71}}$ | 12.9 | 17.7 |
-| Open & read all 10,000 | 9.26 | 3.73 | 3.07 | $\color{green}{\textbf{2.40}}$ |
-| 1,000 random reads | $\color{green}{\textbf{0.42}}$ | 0.59 | 0.59 | 1.51 |
-| 200 individual writes (each its own transaction) | 5.69 | $\color{green}{\textbf{3.83}}$ | 6.01 | 819.1 |
-| Encrypted batch write | 16.6 | $\color{green}{\textbf{5.72}}$ | 12.8 | — |
-| Encrypted open & read | 15.3 | $\color{green}{\textbf{3.31}}$ | 3.63 | — |
-| Compaction time | $\color{green}{\textbf{3.57}}$ | 14.3 | 18.3 | — |
-| Compaction peak memory (MB) | 3.33 | $\color{green}{\textbf{0.36}}$ | 0.83 | — |
-| 32 × 1 MiB batch write | 51.3 | $\color{green}{\textbf{24.8}}$ | 39.6 | 104.9 |
-| 32 × 1 MiB reopen & read | 41.7 | $\color{green}{\textbf{10.7}}$ | 12.6 | 22.3 |
-| Batch write peak memory (MB) | $\color{green}{\textbf{4.78}}$ | 7.36 | 11.0 | 11.1 |
-| Open peak memory (MB) | 0.72 | $\color{green}{\textbf{0.00}}$ | 0.05 | 0.13 |
-| Open & read peak memory (MB) | 0.98 | $\color{green}{\textbf{0.00}}$ | 6.58 | 8.98 |
-| Database size (MB) | $\color{green}{\textbf{0.86}}$ | 1.02 | 2.53 | 3.45 |
+| Batch write (10,000 objects, one transaction) | 7.30 | $\color{green}{\text{𝟱.𝟳𝟭}}\Rule{0pt}{1em}{0.4em}$ | 12.9 | 17.7 |
+| Open & read all 10,000 | 9.26 | 3.73 | 3.07 | $\color{green}{\text{𝟮.𝟰𝟬}}\Rule{0pt}{1em}{0.4em}$ |
+| 1,000 random reads | $\color{green}{\text{𝟬.𝟰𝟮}}\Rule{0pt}{1em}{0.4em}$ | 0.59 | 0.59 | 1.51 |
+| 200 individual writes (each its own transaction) | 5.69 | $\color{green}{\text{𝟯.𝟴𝟯}}\Rule{0pt}{1em}{0.4em}$ | 6.01 | 819.1 |
+| Encrypted batch write | 16.6 | $\color{green}{\text{𝟱.𝟳𝟮}}\Rule{0pt}{1em}{0.4em}$ | 12.8 | — |
+| Encrypted open & read | 15.3 | $\color{green}{\text{𝟯.𝟯𝟭}}\Rule{0pt}{1em}{0.4em}$ | 3.63 | — |
+| Compaction time | $\color{green}{\text{𝟯.𝟱𝟳}}\Rule{0pt}{1em}{0.4em}$ | 14.3 | 18.3 | — |
+| Compaction peak memory (MB) | 3.33 | $\color{green}{\text{𝟬.𝟯𝟲}}\Rule{0pt}{1em}{0.4em}$ | 0.83 | — |
+| 32 × 1 MiB batch write | 51.3 | $\color{green}{\text{𝟮𝟰.𝟴}}\Rule{0pt}{1em}{0.4em}$ | 39.6 | 104.9 |
+| 32 × 1 MiB reopen & read | 41.7 | $\color{green}{\text{𝟭𝟬.𝟳}}\Rule{0pt}{1em}{0.4em}$ | 12.6 | 22.3 |
+| Batch write peak memory (MB) | $\color{green}{\text{𝟰.𝟳𝟴}}\Rule{0pt}{1em}{0.4em}$ | 7.36 | 11.0 | 11.1 |
+| Open peak memory (MB) | 0.72 | $\color{green}{\text{𝟬.𝟬𝟬}}\Rule{0pt}{1em}{0.4em}$ | 0.05 | 0.13 |
+| Open & read peak memory (MB) | 0.98 | $\color{green}{\text{𝟬.𝟬𝟬}}\Rule{0pt}{1em}{0.4em}$ | 6.58 | 8.98 |
+| Database size (MB) | $\color{green}{\text{𝟬.𝟴𝟲}}\Rule{0pt}{1em}{0.4em}$ | 1.02 | 2.53 | 3.45 |
 
 ### More CRUD and queries
 
 | Metric | Hive CE | data_x Box | data_x Table | ObjectBox |
 | --- | ---: | ---: | ---: | ---: |
-| Get every id in order (10,000) | $\color{green}{\textbf{1.08}}$ | 4.88 | 4.14 | 9.54 |
-| 1,000 lookups by unique email | — | — | $\color{green}{\textbf{1.45}}$ | 1.96 |
-| 100 counts over an age range (index) | — | — | $\color{green}{\textbf{1.47}}$ | 20.7 |
-| Update all 10,000 (one transaction) | 7.65 | $\color{green}{\textbf{7.13}}$ | 14.2 | 20.1 |
-| 200 individual writes, issued at once | 4.90 | $\color{green}{\textbf{3.65}}$ | 6.43 | 835.9 |
-| Delete half (one transaction) | 2.67 | $\color{green}{\textbf{1.62}}$ | 7.43 | 25.6 |
-| Size after deleting half + compaction (MB) | $\color{green}{\textbf{0.47}}$ | 0.61 | 1.17 | — |
+| Get every id in order (10,000) | $\color{green}{\text{𝟭.𝟬𝟴}}\Rule{0pt}{1em}{0.4em}$ | 4.88 | 4.14 | 9.54 |
+| 1,000 lookups by unique email | — | — | $\color{green}{\text{𝟭.𝟰𝟱}}\Rule{0pt}{1em}{0.4em}$ | 1.96 |
+| 100 counts over an age range (index) | — | — | $\color{green}{\text{𝟭.𝟰𝟳}}\Rule{0pt}{1em}{0.4em}$ | 20.7 |
+| Update all 10,000 (one transaction) | 7.65 | $\color{green}{\text{𝟳.𝟭𝟯}}\Rule{0pt}{1em}{0.4em}$ | 14.2 | 20.1 |
+| 200 individual writes, issued at once | 4.90 | $\color{green}{\text{𝟯.𝟲𝟱}}\Rule{0pt}{1em}{0.4em}$ | 6.43 | 835.9 |
+| Delete half (one transaction) | 2.67 | $\color{green}{\text{𝟭.𝟲𝟮}}\Rule{0pt}{1em}{0.4em}$ | 7.43 | 25.6 |
+| Size after deleting half + compaction (MB) | $\color{green}{\text{𝟬.𝟰𝟳}}\Rule{0pt}{1em}{0.4em}$ | 0.61 | 1.17 | — |
 
 ### Reading the numbers
 
@@ -431,3 +437,13 @@ Still to come:
 
 - re-keying an encrypted database
 - running the example on Linux and Windows hosts
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## A confession
+
+data_x was started before AI coding assistants were a thing. The engine was sketched, the first benchmarks ran, and then the developer's world-class laziness kicked in and the project waited patiently in a drawer.
+
+It was finished with an AI pair programmer (Claude). The split was fair: the developer decided what to build, designed the API and said "no, do it properly" a lot; the AI wrote the code, the tests and this README, and never once complained about fsync.
+
+Humans set the direction, and the tests decide what is true. If you find a bug, blame the AI first. 😄

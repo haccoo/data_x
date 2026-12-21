@@ -18,6 +18,8 @@ Targets: Android, iOS, macOS, Linux, Windows (Flutter) and pure Dart (CLI/server
 ```
 data_x/
 ├─ CLAUDE.md                 ← this file
+├─ README.md / CHANGELOG.md  ← CHANGELOG is kept by hand (see §7); packages get copies at release
+├─ assets/brand/             ← logo: mark.svg, logo-light.svg, logo-dark.svg
 ├─ pubspec.yaml              ← Dart workspace + melos scripts
 ├─ native/                   ← Cargo workspace (Rust)
 │  ├─ crates/data_x_engine/  ← storage engine: pure Rust, no FFI, no global state
@@ -81,7 +83,7 @@ Rules:
 - **Which binary:** in a repository checkout (Rust sources at `../../native`) the hook always builds from source, so a stale prebuilt never hides a Rust change. Without sources (the published package) it uses `native/<os>-<arch>[-sim]/<lib>`, which must match both the SHA-256 and the package version in `native/checksums.json` (`{"version": ..., "files": {...}}`), or the build fails. User define `prebuilt: true|false` forces either path.
 - Prebuilt engines are gitignored and shipped by `dart pub publish` (`packages/data_x_core/.pubignore` replaces `.gitignore` there); `checksums.json` is committed. Minimum OS of prebuilts: iOS 15.0, macOS 12.0, Android API 24.
 - **Versions move together:** all pubspecs, the Cargo workspace and `data_x_core/lib/src/version.dart` carry one version; opening a database refuses an engine whose `dx_version()` differs from `dataXVersion`.
-- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `changelog <x.y.z>` (from git log since the last tag), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
+- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `changelog <x.y.z>` (dates the `## Unreleased` section of the root CHANGELOG.md and copies the file into every package), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
 - iOS/macOS: **Swift Package Manager only** for any platform code in `data_x_flutter`. Android: use the defaults of the current Flutter template (compile/target/min SDK via `flutter.*`, AGP, Kotlin, Gradle wrapper).
 - Pigeon (not MethodChannel) for the few platform calls we need: app directories, secure key storage (Keychain/Keystore/libsecret/DPAPI), iOS file protection, backup exclusion. The engine never goes through the plugin: it is a native asset of data_x_core.
 - `data_x_flutter` platform code follows the current `flutter create --template=plugin` output: `darwin/data_x_flutter/Package.swift` (iOS 15 / macOS 12, depends on `FlutterFramework`, no podspec), Android `build.gradle.kts` as the template writes it, CMake on Linux/Windows. System libraries: Linux needs `libsecret-1` (build machines: `libsecret-1-dev`), Windows links `crypt32`/`shell32`/`ole32`.
@@ -146,6 +148,9 @@ The public API shape is the user's design: change it only after asking about tha
 - No `unwrap`/`expect` outside tests and provably infallible spots (comment why). Engine errors are `DxError` variants, not strings.
 - `unsafe` only in `data_x_ffi` and in clearly fenced byte-layout code, each block with a `// SAFETY:` comment.
 - No async runtime in the engine; blocking I/O on engine-owned threads.
+
+### Changelog
+- **Every change updates `CHANGELOG.md`** (repository root) in the same change: one short line, written for users, under `## Unreleased` in the matching subsection (Engine, Dart, Flutter, Tooling and docs). Never edit the package copies; the release tool writes them.
 
 ### Dependencies
 - **Do not add a new package (Dart or Rust, runtime, dev or tool) without asking the user first.** State what it is for and what the alternative without it costs.
