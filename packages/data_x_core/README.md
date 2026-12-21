@@ -1,39 +1,85 @@
-<!--
-This README describes the package. If you publish this package to pub.dev,
-this README's contents appear on the landing page for your package.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="96">
+</p>
 
-For information about how to write a good package README, see the guide for
-[writing package pages](https://dart.dev/tools/pub/writing-package-pages).
+# data_x_core
 
-For general information about developing packages, see the Dart guide for
-[creating packages](https://dart.dev/guides/libraries/create-packages)
-and the Flutter guide for
-[developing packages and plugins](https://flutter.dev/to/develop-packages).
--->
+The pure Dart core of [data_x](https://github.com/hakanberkbalcilar/data_x): a fast, crash-safe document database with a storage engine written in Rust.
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
+- **Tables**: typed entities with ids, indexes, relations and type-safe queries.
+- **Boxes**: key-value maps with `int` or `String` keys and typed or dynamic values.
+- **Crash-safe**: every commit goes through a checksummed write-ahead log.
+- **Encryption**: optional AES-256-GCM per page, which covers keys, indexes and metadata.
 
-## Features
+This package has no Flutter dependency, so it works in CLI tools, servers and tests. **In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead.** It re-exports this package and adds app directories, key storage and lifecycle handling.
 
-TODO: List what your package can do. Maybe include images, gifs, or videos.
+## Install
 
-## Getting started
+```bash
+dart pub add data_x_core dev:data_x_generator dev:build_runner
+```
 
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
+The engine is a native asset, built by a Dart build hook. This version ships prebuilt engines for **macOS, iOS and Android**. Linux and Windows engines will come in a later version.
 
 ## Usage
 
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
+Define entities and a database class, then let the generator write the rest:
 
 ```dart
-const like = 'sample';
+import 'package:data_x_core/data_x_core.dart';
+
+part 'database.x.dart';
+
+class const Note({
+  super.id = 0, // 0 = assign an id on put
+  required final String text,
+  required final DateTime createdAt,
+}) extends Entity<int>;
+
+class AppDatabase([final String? path]) extends DataXContext {
+  this : super(name: 'app', directory: path);
+
+  EntityTable<Note> get notes => table<Note>();
+  Box<String, dynamic> get settings => box<String, dynamic>('settings');
+
+  @override
+  void configure(Indexes ix) {
+    ix.index<Note>((x) => x.createdAt);
+  }
+
+  @override
+  DataXSchemas get schemas => _schemas;
+}
 ```
 
-## Additional information
+```bash
+dart run build_runner build
+```
 
-TODO: Tell users more about the package: where to find more information, how to
-contribute to the package, how to file issues, what response they can expect
-from the package authors, and more.
+```dart
+final db = AppDatabase('data');
+await db.open(); // data/app.dx
+
+await db.notes.put(Note(text: 'Hello', createdAt: DateTime.now()));
+
+final lastWeek = DateTime.now().subtract(const Duration(days: 7));
+final recent = await db.notes.query().createdAtGreaterThan(lastWeek).get();
+
+await db.settings.put('theme', 'dark');
+
+await db.write(() async {
+  // everything in here commits together, or not at all
+});
+
+await db.close();
+```
+
+To encrypt, pass your key; it is asked for on every open:
+
+```dart
+this : super(name: 'app', directory: path, encryption: .key(() => .passphrase(secret)));
+```
+
+## Learn more
+
+The [data_x README](https://github.com/hakanberkbalcilar/data_x#readme) covers queries, relations and includes, boxes, transactions, watching changes, durability, schema changes, maintenance and benchmarks.

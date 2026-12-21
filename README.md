@@ -44,6 +44,7 @@ identical(cars.first.passengers.first.car, cars.first); // true
 - [Example app](#example-app)
 - [Development](#development)
 - [Status](#status)
+- [License](#license)
 - [A confession](#a-confession)
 
 ---
@@ -478,6 +479,10 @@ Still to come:
 - running the example on Linux and Windows hosts
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## A confession
 

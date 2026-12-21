@@ -6,36 +6,6 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.1.0 - 2026-12-21
 
-The first release.
-
-### Engine
-
-- Rust storage engine: 16 KiB pages, B+Trees with order-preserving byte keys, overflow pages for large values, a freelist.
-- Write-ahead log with chained checksums, crash recovery, and a background checkpoint thread that never stops readers or the writer.
-- One writer with group commit and any number of snapshot readers.
-- Durability modes `normal` (the default: synced at checkpoints, never corrupt) and `full` (every commit synced).
-- Optional AES-256-GCM encryption per page, with a raw key or an Argon2id passphrase. It covers keys, indexes and metadata.
-- `compact()` shrinks the file to the data in use.
-
-### Dart (`data_x_core`, `data_x_generator`)
-
-- Tables: entities without annotations, `int` or `String` ids, indexes, type-safe staged queries, `watch()`, schema reconciliation and `onUpgrade` migrations.
-- Nested includes in the style of Entity Framework: one batch per level, one instance per record, back-references and fix-up.
-- Boxes: `int` or `String` keys, typed or dynamic values, ordered range reads, `watch()` and `watchKey()`.
-- Transactions with `write()` / `writeSync()` that roll back on any exception.
-- An object cache shared between reads for immutable entities.
-- A code generator that writes codecs, schemas, `copyWith`, queries, includes and typed deletes.
-
-### Flutter (`data_x_flutter`)
-
-- App directories and encryption keys kept in the Keychain, the Android Keystore, libsecret or DPAPI.
-- iOS file protection, backup exclusion, and lifecycle handling (checkpoint in the background, release memory under pressure).
-- Swift Package Manager on iOS and macOS; Android uses the Flutter template defaults.
-
-### Tooling and docs
-
-- Release tool: versions, bindings, prebuilt engines with checksums, changelog, checks, tag.
-- Benchmark against Hive CE and ObjectBox, and a scenario example app.
-- README with benchmarks, and the data_x logo.
+**First beta release.** See the [README](https://github.com/hakanberkbalcilar/data_x#readme) for what data_x does. The public API may still change before 1.0.

@@ -6,7 +6,7 @@ resolution: workspace
 publish_to: none
 
 environment:
-  sdk: ^3.14.3
+  sdk: ^3.14.0
   flutter: ">=3.50.3"
 
 dependencies:
