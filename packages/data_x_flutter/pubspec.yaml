@@ -1,7 +1,7 @@
 name: data_x_flutter
 description: "Flutter glue for data_x: re-exports data_x_core and ties databases to the app lifecycle."
 version: 0.1.0
-homepage: "https://datax.haccoo.com"
+homepage: "https://haccoo.dev"
 resolution: workspace
 publish_to: none
 

@@ -1,7 +1,7 @@
 name: data_x_core
 description: "Pure Dart core of data_x: FFI bindings to the Rust engine, binary codec, Table and Box APIs."
 version: 0.1.0
-homepage: "https://datax.haccoo.com"
+homepage: "https://haccoo.dev"
 resolution: workspace
 publish_to: none
 
@@ -21,4 +21,3 @@ dev_dependencies:
   ffigen: ^23.0.0
   lints: ^6.1.0
   test: ^1.32.0
-
