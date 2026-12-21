@@ -3,7 +3,6 @@ description: "Flutter glue for data_x: re-exports data_x_core and ties databases
 version: 0.1.0
 homepage: "https://haccoo.dev"
 resolution: workspace
-publish_to: none
 
 environment:
   sdk: ^3.14.0
@@ -12,8 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  data_x_core:
-    path: ../data_x_core
+  data_x_core: ^0.1.0
+  meta: ^1.19.0 # imported by the Pigeon-generated lib/src/messages.g.dart
 
 dev_dependencies:
   flutter_test:

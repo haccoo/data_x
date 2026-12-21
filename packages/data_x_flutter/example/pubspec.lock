@@ -172,9 +172,10 @@ packages:
   data_x_core:
     dependency: transitive
     description:
-      path: "../../data_x_core"
-      relative: true
-    source: path
+      name: data_x_core
+      sha256: d72658240a6fa3080a436e7eda4ddf699d54a38758e808c6019bcc7d5169fdd8
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   data_x_flutter:
     dependency: "direct main"
