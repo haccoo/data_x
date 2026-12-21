@@ -1,6 +1,7 @@
 // Engine build targets, shared by hook/build.dart and the release tool
 // (tool/release.dart) so prebuilt binaries are built exactly like source builds.
-// Dependency-free on purpose: the release tool imports it by path.
+// Dependency-free on purpose: the release tool imports it by path. It lives in
+// lib/src (not exported) because pub.dev allows only hook entry points in hook/.
 
 import 'dart:io';
 

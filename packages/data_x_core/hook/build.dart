@@ -18,7 +18,7 @@ import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart';
 import 'package:hooks/hooks.dart';
 
-import 'native_targets.dart';
+import 'package:data_x_core/src/native_targets.dart';
 
 const _assetName = 'data_x';
 

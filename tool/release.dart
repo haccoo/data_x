@@ -20,7 +20,10 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-import '../packages/data_x_core/hook/native_targets.dart';
+// By path, not `package:data_x_core/...`: depending on data_x_core would run its
+// build hook (an engine build) every time this tool starts.
+// ignore: avoid_relative_lib_imports
+import '../packages/data_x_core/lib/src/native_targets.dart';
 
 final _root = Directory.fromUri(Platform.script.resolve('..')).absolute.path.replaceFirst(RegExp(r'[/\\]$'), '');
 String _p(String relative) => '$_root/$relative';
