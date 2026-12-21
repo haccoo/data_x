@@ -1,0 +1,40 @@
+/// Errors raised by data_x. [code] is the engine status code (negative).
+sealed class DataXException(final int code, final String message) implements Exception {
+  static DataXException fromCode(int code, String message) => switch (code) {
+    -6 => WrongKeyException(code, message),
+    -7 => KeyRequiredException(code, message),
+    -2 || -3 => CorruptionException(code, message),
+    -5 => DatabaseLockedException(code, message),
+    -16 => UniqueViolationException(code, message),
+    -12 || -13 || -14 || -15 => CollectionException(code, message),
+    -19 => DatabaseClosedException(code, message),
+    _ => DataXError(code, message),
+  };
+
+  @override
+  String toString() => '$runtimeType($code): $message';
+}
+
+/// The key does not match the database.
+final class WrongKeyException(super.code, super.message) extends DataXException;
+
+/// The database is encrypted and no key was given.
+final class KeyRequiredException(super.code, super.message) extends DataXException;
+
+/// The file is not a data_x database, or a page failed its checksum/authentication.
+final class CorruptionException(super.code, super.message) extends DataXException;
+
+/// Another process holds the database open.
+final class DatabaseLockedException(super.code, super.message) extends DataXException;
+
+/// A put would create a second entry with the same unique index key. Nothing was written.
+final class UniqueViolationException(super.code, super.message) extends DataXException;
+
+/// A collection or index is missing, already exists, or has another kind.
+final class CollectionException(super.code, super.message) extends DataXException;
+
+/// The database was closed.
+final class DatabaseClosedException(super.code, super.message) extends DataXException;
+
+/// Any other engine error (I/O, invalid argument, internal error, ...).
+final class DataXError(super.code, super.message) extends DataXException;

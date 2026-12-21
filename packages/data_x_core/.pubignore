@@ -1,0 +1,25 @@
+# Replaces .gitignore for `dart pub publish`: same rules, except that the
+# prebuilt engines in native/ are shipped. Tests and dev tools are not.
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+*.iml
+*.ipr
+*.iws
+.idea/
+/pubspec.lock
+**/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+/build/
+/coverage/
+
+test/
+tool/

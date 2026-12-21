@@ -1,0 +1,30 @@
+name: data_x
+
+environment:
+  sdk: ^3.14.3
+
+dev_dependencies:
+  crypto: ^3.0.8
+  lints: ^6.1.0
+  melos: ^8.11.1
+
+workspace:
+  - packages/data_x_core
+  - packages/data_x_flutter
+  - packages/data_x_generator
+
+melos:
+  sdk: flutter
+
+  scripts:
+    analyze:
+      exec: dart analyze --fatal-infos .
+      description: Analyze every package.
+
+    test:
+      exec:
+        command: flutter test
+        concurrency: 1
+      description: Run tests in every package that has a test/ folder.
+      packageFilters:
+        dirExists: test

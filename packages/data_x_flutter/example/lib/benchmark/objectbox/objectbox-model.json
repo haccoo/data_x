@@ -1,0 +1,75 @@
+{
+  "_note1": "KEEP THIS FILE! Check it into a version control system (VCS) like git.",
+  "_note2": "ObjectBox manages crucial IDs for your object model. See docs for details.",
+  "_note3": "If you have VCS merge conflicts, you must resolve them according to ObjectBox docs.",
+  "entities": [
+    {
+      "id": "1:4117555185671906576",
+      "lastPropertyId": "5:8987324539509777193",
+      "name": "ObUser",
+      "properties": [
+        {
+          "id": "1:3805119265245246494",
+          "name": "id",
+          "type": 6,
+          "flags": 129
+        },
+        {
+          "id": "2:7181760334642228273",
+          "name": "name",
+          "type": 9
+        },
+        {
+          "id": "3:503036972646483772",
+          "name": "email",
+          "indexId": "1:2062754364747662716",
+          "type": 9,
+          "flags": 2080
+        },
+        {
+          "id": "4:3806727696388973618",
+          "name": "age",
+          "indexId": "2:5279878600300276341",
+          "type": 6,
+          "flags": 8
+        },
+        {
+          "id": "5:8987324539509777193",
+          "name": "tags",
+          "type": 30
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "2:2741474113648081554",
+      "lastPropertyId": "2:1994960043217187350",
+      "name": "ObBlob",
+      "properties": [
+        {
+          "id": "1:4999368877570773545",
+          "name": "id",
+          "type": 6,
+          "flags": 129
+        },
+        {
+          "id": "2:1994960043217187350",
+          "name": "data",
+          "type": 23
+        }
+      ],
+      "relations": []
+    }
+  ],
+  "lastEntityId": "2:2741474113648081554",
+  "lastIndexId": "2:5279878600300276341",
+  "lastRelationId": "0:0",
+  "lastSequenceId": "0:0",
+  "modelVersion": 5,
+  "modelVersionParserMinimum": 5,
+  "retiredEntityUids": [],
+  "retiredIndexUids": [],
+  "retiredPropertyUids": [],
+  "retiredRelationUids": [],
+  "version": 1
+}

@@ -1,0 +1,827 @@
+//! Database handle: file ownership, page reads through WAL + cache, checkpoints.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{
+    Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
+};
+use std::thread::JoinHandle;
+
+use crate::cache::{MAIN_FILE, PageCache, SharedPage};
+use crate::cipher::PageCipher;
+use crate::compact::Compaction;
+use crate::crypto::{self, EncryptionKey};
+use crate::error::{DxError, Result};
+use crate::header::{FileHeader, Meta};
+use crate::node;
+use crate::page::{CATALOG_ROOT_INITIAL, META_PAGE, PAGE_SIZE, PageId, kind, new_page};
+use crate::pio;
+use crate::txn::{ReadTxn, WriteTxn};
+use crate::wal::{FRAME_SIZE, WAL_HEADER, WalIndex, WalWriter};
+
+/// When the WAL fsyncs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Durability {
+    /// Default. fsync only at checkpoints (and close). An OS crash or power loss
+    /// may drop the newest commits; the database is never corrupted. App crashes
+    /// lose nothing.
+    #[default]
+    Normal,
+    /// fsync the WAL on every commit: committed data survives power loss.
+    /// Much slower for small commits (F_FULLFSYNC on Apple flushes the drive
+    /// cache, ~4 ms per commit); concurrent commits share one fsync.
+    Full,
+}
+
+#[derive(Clone)]
+pub struct Options {
+    /// Create the database when the file does not exist.
+    pub create: bool,
+    pub durability: Durability,
+    /// Page cache capacity in pages (16 KiB each).
+    pub cache_pages: usize,
+    /// Checkpoint automatically once the WAL holds this many frames (16 KiB
+    /// each). A checkpoint costs a few fsyncs whatever its size, so a larger
+    /// value means cheaper commits on average and a larger WAL file.
+    pub checkpoint_frames: u64,
+    /// Encryption key; required for encrypted databases, enables encryption on create.
+    pub key: Option<EncryptionKey>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            create: true,
+            durability: Durability::Normal,
+            cache_pages: 1024,
+            checkpoint_frames: 2000,
+            key: None,
+        }
+    }
+}
+
+pub(crate) struct Committed {
+    pub meta: Meta,
+    /// Global number of the last committed WAL frame.
+    pub max_frame: u64,
+    /// Global frame number preceding the first frame of the current WAL file.
+    pub base: u64,
+    pub index: WalIndex,
+}
+
+/// Active read snapshots, by the last WAL frame they see.
+#[derive(Default)]
+struct Gate {
+    readers: BTreeMap<u64, usize>,
+    /// An explicit `checkpoint(wait: true)` holds new readers back until the
+    /// current ones finish.
+    draining: bool,
+}
+
+/// Outcome of a WAL reset attempt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reset {
+    /// A new generation started; its header still needs an fsync.
+    Started,
+    /// The WAL holds no frames: nothing to do.
+    Empty,
+    /// Readers still need the WAL.
+    Busy,
+}
+
+/// Checkpoint progress, guarded by one mutex so copies and resets never overlap.
+struct Ckpt {
+    /// Global frame number up to which every page is in the (synced) main file.
+    backfilled: u64,
+}
+
+/// Wakes the checkpoint thread.
+#[derive(Default)]
+pub(crate) struct Wake {
+    state: Mutex<(bool, bool)>, // (requested, shutdown)
+    cv: Condvar,
+}
+
+impl Wake {
+    fn request(&self) {
+        let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !s.0 {
+            s.0 = true;
+            self.cv.notify_one();
+        }
+    }
+
+    /// Waits for a request; false once shut down.
+    fn wait(&self) -> bool {
+        let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        while !s.0 && !s.1 {
+            s = self.cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+        }
+        s.0 = false;
+        !s.1
+    }
+
+    fn shutdown(&self) {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
+        self.cv.notify_all();
+    }
+}
+
+/// The engine-owned checkpoint thread; joined when the last [`Database`] handle
+/// goes away (transactions still alive keep the files open, not the thread).
+struct Checkpointer {
+    wake: Arc<Wake>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Checkpointer {
+    fn drop(&mut self) {
+        self.wake.shutdown();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run_checkpointer(shared: Weak<Shared>, wake: Arc<Wake>) {
+    while wake.wait() {
+        let Some(s) = shared.upgrade() else { return };
+        // Best effort: an error poisons the database where durability is at
+        // stake; otherwise the next request retries.
+        let _ = s.checkpoint_background();
+    }
+}
+
+pub(crate) struct Shared {
+    pub path: PathBuf,
+    pub file: File,
+    pub wal_file: File,
+    pub cipher: Box<dyn PageCipher>,
+    pub options: Options,
+    pub state: RwLock<Committed>,
+    pub cache: Mutex<PageCache>,
+    pub wal: Mutex<WalWriter>,
+    writer_busy: Mutex<bool>,
+    writer_cv: Condvar,
+    gate: Mutex<Gate>,
+    gate_cv: Condvar,
+    ckpt: Mutex<Ckpt>,
+    wake: Arc<Wake>,
+    /// `max_frame` of the last checkpoint request (requests are spaced out).
+    requested_at: AtomicU64,
+    /// A background checkpoint could not reset the WAL (a reader or writer was
+    /// active): retried when the last reader leaves or the writer finishes.
+    ckpt_pending: AtomicBool,
+    /// Set after a failed fsync: durability can no longer be promised.
+    pub poisoned: AtomicBool,
+}
+
+/// A handle to an open database. Cheap to clone; the files close when the last
+/// handle and the last transaction are dropped.
+#[derive(Clone)]
+pub struct Database {
+    // Declared first so the checkpoint thread is joined before `shared` drops.
+    _checkpointer: Arc<Checkpointer>,
+    pub(crate) shared: Arc<Shared>,
+}
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
+    m.lock()
+        .map_err(|_| DxError::corrupt("internal lock poisoned by an earlier panic"))
+}
+
+pub(crate) fn read<T>(m: &RwLock<T>) -> Result<RwLockReadGuard<'_, T>> {
+    m.read()
+        .map_err(|_| DxError::corrupt("internal lock poisoned by an earlier panic"))
+}
+
+pub(crate) fn write<T>(m: &RwLock<T>) -> Result<RwLockWriteGuard<'_, T>> {
+    m.write()
+        .map_err(|_| DxError::corrupt("internal lock poisoned by an earlier panic"))
+}
+
+fn wal_path(path: &Path) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push("-wal");
+    PathBuf::from(p)
+}
+
+impl Database {
+    pub fn open(path: impl AsRef<Path>, options: Options) -> Result<Database> {
+        let path = path.as_ref().to_path_buf();
+        if !path.exists() {
+            if !options.create {
+                return Err(DxError::Io(std::io::ErrorKind::NotFound.into()));
+            }
+            create_new(&path, options.key.as_ref())?;
+        }
+
+        let file = OpenOptions::new().read(true).write(true).open(&path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(DxError::Locked),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+
+        let mut hp = new_page();
+        pio::read_exact_at(&file, &mut hp[..], 0).map_err(|_| DxError::NotADatabase)?;
+        let header = FileHeader::decode(&mut hp)?;
+        let cipher = crypto::cipher_for(&header, options.key.as_ref())?;
+
+        let wal_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(wal_path(&path))?;
+        let recovered = WalWriter::recover(&wal_file, header.db_id)?;
+        let recovered_txn = recovered.last_txn;
+        let recovered_base = recovered.writer.base();
+
+        let shared = Shared {
+            path,
+            file,
+            wal_file,
+            cipher,
+            state: RwLock::new(Committed {
+                meta: Meta {
+                    page_count: 0,
+                    catalog_root: 0,
+                    freelist_head: 0,
+                    freelist_count: 0,
+                    txn_id: 0,
+                },
+                max_frame: recovered.max_frame,
+                base: recovered.writer.base(),
+                index: recovered.index,
+            }),
+            cache: Mutex::new(PageCache::new(options.cache_pages)),
+            wal: Mutex::new(recovered.writer),
+            writer_busy: Mutex::new(false),
+            writer_cv: Condvar::new(),
+            gate: Mutex::new(Gate::default()),
+            gate_cv: Condvar::new(),
+            ckpt: Mutex::new(Ckpt {
+                backfilled: recovered_base,
+            }),
+            wake: Arc::new(Wake::default()),
+            requested_at: AtomicU64::new(0),
+            ckpt_pending: AtomicBool::new(false),
+            poisoned: AtomicBool::new(false),
+            options,
+        };
+
+        let max_frame = read(&shared.state)?.max_frame;
+        let meta_page = shared.read_page(META_PAGE, max_frame)?;
+        let meta = Meta::decode(&meta_page)?;
+        if meta.page_count < 3 || meta.catalog_root == 0 || meta.catalog_root >= meta.page_count {
+            return Err(DxError::corrupt("meta page is inconsistent"));
+        }
+        // The last commit frame and the meta page it carries must agree.
+        if let Some(txn) = recovered_txn
+            && txn != meta.txn_id
+        {
+            return Err(DxError::corrupt(format!(
+                "WAL ends at transaction {txn} but the meta page says {}",
+                meta.txn_id
+            )));
+        }
+        write(&shared.state)?.meta = meta;
+
+        let shared = Arc::new(shared);
+        let wake = Arc::clone(&shared.wake);
+        let weak = Arc::downgrade(&shared);
+        let thread = std::thread::Builder::new()
+            .name("data_x-checkpoint".into())
+            .spawn(move || run_checkpointer(weak, wake))?;
+        Ok(Database {
+            _checkpointer: Arc::new(Checkpointer {
+                wake: Arc::clone(&shared.wake),
+                thread: Some(thread),
+            }),
+            shared,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.shared.path
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        self.shared.cipher.is_encrypted()
+    }
+
+    pub fn durability(&self) -> Durability {
+        self.shared.options.durability
+    }
+
+    /// Starts a snapshot read transaction. Never blocks on the writer.
+    pub fn begin_read(&self) -> Result<ReadTxn> {
+        let (meta, max_frame) = self.shared.enter_reader()?;
+        Ok(ReadTxn::new(Arc::clone(&self.shared), meta, max_frame))
+    }
+
+    /// Starts the write transaction, waiting until the current writer finishes.
+    pub fn begin_write(&self) -> Result<WriteTxn> {
+        if self.shared.poisoned.load(Ordering::Acquire) {
+            return Err(DxError::corrupt(
+                "a previous fsync failed; reopen the database",
+            ));
+        }
+        self.shared.acquire_writer()?;
+        self.writer_txn()
+    }
+
+    /// Starts the write transaction only if the writer slot is free right now
+    /// (never blocks the caller); `None` when another writer holds it.
+    pub fn try_begin_write(&self) -> Result<Option<WriteTxn>> {
+        if self.shared.poisoned.load(Ordering::Acquire) {
+            return Err(DxError::corrupt(
+                "a previous fsync failed; reopen the database",
+            ));
+        }
+        if !self.shared.try_acquire_writer()? {
+            return Ok(None);
+        }
+        self.writer_txn().map(Some)
+    }
+
+    /// Builds the write transaction for a caller that owns the writer slot.
+    fn writer_txn(&self) -> Result<WriteTxn> {
+        let (meta, max_frame) = match read(&self.shared.state) {
+            Ok(st) => (st.meta, st.max_frame),
+            Err(e) => {
+                self.shared.release_writer();
+                return Err(e);
+            }
+        };
+        Ok(WriteTxn::new(Arc::clone(&self.shared), meta, max_frame))
+    }
+
+    /// Copies committed WAL frames into the main file and starts a new WAL
+    /// generation. Frames still needed by active readers stay in the WAL: with
+    /// `wait == false` the reset is then skipped (returning `false`); with
+    /// `wait == true` new readers are held back until the current ones finish.
+    /// Checkpoints also run automatically on the engine's checkpoint thread.
+    pub fn checkpoint(&self, wait: bool) -> Result<bool> {
+        self.shared.acquire_writer()?;
+        let r = self.shared.checkpoint(wait);
+        self.shared.release_writer();
+        r
+    }
+
+    /// Shrinks the file to the pages in use: pages are moved to the front in one
+    /// write transaction (atomic through the WAL like any commit), then a
+    /// checkpoint that waits for active readers copies them into the main file
+    /// and truncates it. Waits for the writer slot like [`Self::begin_write`].
+    pub fn compact(&self) -> Result<Compaction> {
+        let mut w = self.begin_write()?;
+        let stats = crate::compact::relocate(&mut w)?;
+        w.commit()?;
+        self.shared.acquire_writer()?;
+        let r = self.shared.checkpoint_with(true, true);
+        self.shared.release_writer();
+        r?;
+        Ok(stats)
+    }
+
+    /// Forces committed WAL frames to stable storage (group commit / `Normal` mode).
+    pub fn sync(&self) -> Result<()> {
+        self.shared.sync_wal()
+    }
+
+    /// Drops every cached page (OS memory warning).
+    pub fn release_memory(&self) -> Result<()> {
+        lock(&self.shared.cache)?.clear();
+        Ok(())
+    }
+
+    pub fn stats(&self) -> Result<Stats> {
+        let st = read(&self.shared.state)?;
+        let wal_frames = st.max_frame - st.base;
+        Ok(Stats {
+            page_count: st.meta.page_count,
+            free_pages: st.meta.freelist_count,
+            wal_frames,
+            cached_pages: lock(&self.shared.cache)?.len(),
+            txn_id: st.meta.txn_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Stats {
+    pub page_count: u32,
+    pub free_pages: u32,
+    pub wal_frames: u64,
+    pub cached_pages: usize,
+    pub txn_id: u64,
+}
+
+/// Writes a new, empty database atomically (temp file + rename).
+fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()> {
+    let (header, cipher) = crypto::new_header(key)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".dx-tmp");
+    let tmp = PathBuf::from(tmp);
+
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&tmp)?;
+    let mut buf = vec![0u8; 3 * PAGE_SIZE];
+
+    let hp = header.encode()?;
+    buf[..PAGE_SIZE].copy_from_slice(&hp[..]);
+
+    let mut mp = new_page();
+    Meta {
+        page_count: 3,
+        catalog_root: CATALOG_ROOT_INITIAL,
+        freelist_head: 0,
+        freelist_count: 0,
+        txn_id: 0,
+    }
+    .encode_into(&mut mp);
+    cipher.seal(META_PAGE, &mut mp)?;
+    buf[PAGE_SIZE..2 * PAGE_SIZE].copy_from_slice(&mp[..]);
+
+    let mut cp = new_page();
+    node::init(&mut cp[..], kind::LEAF);
+    cipher.seal(CATALOG_ROOT_INITIAL, &mut cp)?;
+    buf[2 * PAGE_SIZE..].copy_from_slice(&cp[..]);
+
+    pio::write_all_at(&file, &buf, 0)?;
+    file.sync_all()?;
+    drop(file);
+
+    // A WAL left by a deleted database would be rejected by db_id anyway; remove it.
+    let _ = fs::remove_file(wal_path(path));
+    fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
+}
+
+impl Shared {
+    /// Reads the version of page `id` visible at `max_frame`, through the cache.
+    pub fn read_page(&self, id: PageId, max_frame: u64) -> Result<SharedPage> {
+        let (version, base) = {
+            let st = read(&self.state)?;
+            (st.index.lookup(id, max_frame).unwrap_or(MAIN_FILE), st.base)
+        };
+        if let Some(p) = lock(&self.cache)?.get(id, version) {
+            return Ok(p);
+        }
+        let mut buf = new_page();
+        if version == MAIN_FILE {
+            pio::read_exact_at(&self.file, &mut buf[..], id as u64 * PAGE_SIZE as u64).map_err(
+                |e| match e.kind() {
+                    std::io::ErrorKind::UnexpectedEof => {
+                        DxError::corrupt(format!("page {id} is past the end of the file"))
+                    }
+                    _ => DxError::Io(e),
+                },
+            )?;
+        } else {
+            pio::read_exact_at(
+                &self.wal_file,
+                &mut buf[..],
+                WalWriter::payload_offset(base, version),
+            )?;
+        }
+        self.cipher.open(id, &mut buf)?;
+        let shared: SharedPage = Arc::from(buf);
+        lock(&self.cache)?.insert(id, version, Arc::clone(&shared));
+        Ok(shared)
+    }
+
+    /// Registers a reader and returns its snapshot (meta, last visible frame).
+    fn enter_reader(&self) -> Result<(Meta, u64)> {
+        let mut g = lock(&self.gate)?;
+        while g.draining {
+            g = self
+                .gate_cv
+                .wait(g)
+                .map_err(|_| DxError::corrupt("internal lock poisoned"))?;
+        }
+        let snapshot = {
+            let st = read(&self.state)?;
+            (st.meta, st.max_frame)
+        };
+        *g.readers.entry(snapshot.1).or_insert(0) += 1;
+        Ok(snapshot)
+    }
+
+    pub(crate) fn leave_reader(&self, snapshot: u64) {
+        if let Ok(mut g) = self.gate.lock() {
+            if let Some(n) = g.readers.get_mut(&snapshot) {
+                *n -= 1;
+                if *n == 0 {
+                    g.readers.remove(&snapshot);
+                }
+            }
+            if g.readers.is_empty() {
+                self.gate_cv.notify_all();
+                self.retry_checkpoint();
+            }
+        }
+    }
+
+    /// Wakes the checkpoint thread again if its last run had to skip the reset.
+    fn retry_checkpoint(&self) {
+        if self.ckpt_pending.swap(false, Ordering::AcqRel) {
+            self.wake.request();
+        }
+    }
+
+    fn acquire_writer(&self) -> Result<()> {
+        let mut busy = lock(&self.writer_busy)?;
+        while *busy {
+            busy = self
+                .writer_cv
+                .wait(busy)
+                .map_err(|_| DxError::corrupt("internal lock poisoned"))?;
+        }
+        *busy = true;
+        Ok(())
+    }
+
+    fn try_acquire_writer(&self) -> Result<bool> {
+        let mut busy = lock(&self.writer_busy)?;
+        if *busy {
+            return Ok(false);
+        }
+        *busy = true;
+        Ok(true)
+    }
+
+    pub(crate) fn release_writer(&self) {
+        if let Ok(mut busy) = self.writer_busy.lock() {
+            *busy = false;
+            self.writer_cv.notify_one();
+        }
+        self.retry_checkpoint();
+    }
+
+    pub(crate) fn sync_wal(&self) -> Result<()> {
+        if let Err(e) = self.wal_file.sync_data() {
+            self.poisoned.store(true, Ordering::Release);
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
+    /// Called after each commit: wakes the checkpoint thread once the WAL holds
+    /// `checkpoint_frames` frames, then again every quarter of that while the
+    /// WAL cannot be reset (a long-lived reader).
+    pub(crate) fn maybe_request_checkpoint(&self, max_frame: u64) -> Result<()> {
+        let limit = self.options.checkpoint_frames;
+        let base = read(&self.state)?.base;
+        if max_frame - base < limit {
+            return Ok(());
+        }
+        let last = self.requested_at.load(Ordering::Relaxed);
+        if last > base && max_frame - last < (limit / 4).max(1) {
+            return Ok(());
+        }
+        self.requested_at.store(max_frame, Ordering::Relaxed);
+        self.wake.request();
+        Ok(())
+    }
+
+    /// Automatic checkpoint on the checkpoint thread. Neither copying nor the
+    /// main-file fsync holds the writer slot or blocks readers; the WAL reset
+    /// takes the writer slot only if it is free and blocks readers only for an
+    /// in-memory switch.
+    fn checkpoint_background(&self) -> Result<bool> {
+        let mut ck = lock(&self.ckpt)?;
+        self.backfill(&mut ck)?;
+        if !self.try_acquire_writer()? {
+            // Set before the writer can finish: its release retries.
+            self.ckpt_pending.store(true, Ordering::Release);
+            if self.try_acquire_writer()? {
+                self.ckpt_pending.store(false, Ordering::Release);
+            } else {
+                return Ok(false);
+            }
+        }
+        let reset = self.reset_wal(&mut ck);
+        // Release without retrying on our own behalf (a pending retry belongs
+        // to the reader that leaves last).
+        if let Ok(mut busy) = self.writer_busy.lock() {
+            *busy = false;
+            self.writer_cv.notify_one();
+        }
+        match reset? {
+            Reset::Started => self.sync_wal().map(|()| true),
+            Reset::Empty => Ok(true),
+            Reset::Busy => Ok(false),
+        }
+    }
+
+    /// Checkpoint; the caller must own the writer slot.
+    pub(crate) fn checkpoint(&self, wait: bool) -> Result<bool> {
+        self.checkpoint_with(wait, false)
+    }
+
+    /// Checkpoint; with `truncate` (requires `wait`) the main file is then cut
+    /// to the committed page count while readers are still held back, so no
+    /// snapshot can need a page beyond it. The caller owns the writer slot.
+    pub(crate) fn checkpoint_with(&self, wait: bool, truncate: bool) -> Result<bool> {
+        let mut ck = lock(&self.ckpt)?;
+        if wait {
+            let mut g = lock(&self.gate)?;
+            g.draining = true;
+            while !g.readers.is_empty() {
+                g = self
+                    .gate_cv
+                    .wait(g)
+                    .map_err(|_| DxError::corrupt("internal lock poisoned"))?;
+            }
+        }
+        let reset = self
+            .backfill(&mut ck)
+            .and_then(|()| self.reset_wal(&mut ck))
+            .and_then(|reset| {
+                if truncate && wait && reset != Reset::Busy {
+                    self.truncate_main_file()?;
+                    self.trim_wal()?;
+                }
+                Ok(reset)
+            });
+        if wait {
+            if let Ok(mut g) = self.gate.lock() {
+                g.draining = false;
+            }
+            self.gate_cv.notify_all();
+        }
+        match reset? {
+            Reset::Started => self.sync_wal().map(|()| true),
+            Reset::Empty => Ok(true),
+            Reset::Busy => Ok(false),
+        }
+    }
+
+    /// Cuts the WAL file to its header when the current generation holds no
+    /// frame: a reset only overwrites old frames, so the file would otherwise
+    /// keep its largest size. The caller owns the writer slot (or is the last
+    /// owner of the engine), so no frame is appended meanwhile.
+    fn trim_wal(&self) -> Result<()> {
+        let _wal = lock(&self.wal)?;
+        let st = read(&self.state)?;
+        if st.max_frame == st.base && self.wal_file.metadata()?.len() > WAL_HEADER as u64 {
+            self.wal_file.set_len(WAL_HEADER as u64)?;
+        }
+        Ok(())
+    }
+
+    /// Cuts the main file to the committed page count (every frame is in it and
+    /// no reader is active) and forgets cached pages beyond it.
+    fn truncate_main_file(&self) -> Result<()> {
+        let pages = read(&self.state)?.meta.page_count;
+        let len = pages as u64 * PAGE_SIZE as u64;
+        if self.file.metadata()?.len() > len {
+            self.file.set_len(len)?;
+            self.file.sync_all()?;
+        }
+        lock(&self.cache)?.drop_from(pages);
+        Ok(())
+    }
+
+    /// Copies into the main file, and syncs it, every page version that all
+    /// active snapshots see: for each page its latest frame up to the oldest
+    /// reader's snapshot. A reader never reads such a page from the main file
+    /// (it has a WAL frame for it at or before its snapshot), so readers and
+    /// the writer carry on meanwhile; frames themselves never change.
+    fn backfill(&self, ck: &mut Ckpt) -> Result<()> {
+        let limit = {
+            let g = lock(&self.gate)?;
+            let st = read(&self.state)?;
+            g.readers
+                .keys()
+                .next()
+                .map_or(st.max_frame, |&oldest| oldest.min(st.max_frame))
+        };
+        if limit <= ck.backfilled {
+            return Ok(());
+        }
+        let (mut pages, base) = {
+            let st = read(&self.state)?;
+            (st.index.backfill_set(ck.backfilled, limit), st.base)
+        };
+        pages.sort_unstable_by_key(|&(id, _)| id);
+
+        // Sealed images are location independent: copy them byte for byte.
+        let mut buf = vec![0u8; PAGE_SIZE];
+        for &(id, frame) in &pages {
+            pio::read_exact_at(
+                &self.wal_file,
+                &mut buf,
+                WalWriter::payload_offset(base, frame),
+            )?;
+            pio::write_all_at(&self.file, &buf, id as u64 * PAGE_SIZE as u64)?;
+        }
+        if let Err(e) = self.file.sync_data() {
+            self.poisoned.store(true, Ordering::Release);
+            return Err(e.into());
+        }
+        ck.backfilled = limit;
+        Ok(())
+    }
+
+    /// Starts a new WAL generation when every frame is in the main file and no
+    /// reader holds a snapshot (the next frames overwrite the old ones). The
+    /// caller owns the writer slot (so no frame is added meanwhile) and fsyncs
+    /// the WAL afterwards when this returns `true`. When readers prevent the
+    /// reset, the last one to leave wakes the checkpoint thread again.
+    fn reset_wal(&self, ck: &mut Ckpt) -> Result<Reset> {
+        let mut wal = lock(&self.wal)?;
+        let (max_frame, base) = {
+            let st = read(&self.state)?;
+            (st.max_frame, st.base)
+        };
+        if max_frame == base {
+            return Ok(Reset::Empty);
+        }
+        loop {
+            if ck.backfilled < max_frame {
+                // Commits landed after the copy: copy the tail too.
+                self.backfill(ck)?;
+            }
+            let g = lock(&self.gate)?;
+            if !g.readers.is_empty() {
+                // Under the gate lock, so the last reader to leave sees it.
+                self.ckpt_pending.store(true, Ordering::Release);
+                return Ok(Reset::Busy);
+            }
+            if ck.backfilled < max_frame {
+                continue; // a reader limited the copy and has left since
+            }
+            break;
+        }
+        let next = wal.next_generation();
+        {
+            let g = lock(&self.gate)?;
+            if !g.readers.is_empty() {
+                self.ckpt_pending.store(true, Ordering::Release);
+                return Ok(Reset::Busy);
+            }
+            // Readers starting after this block read every page from the main
+            // file, which holds all of it.
+            let mut st = write(&self.state)?;
+            let latest = st.index.latest().collect::<Vec<_>>();
+            st.index.clear();
+            st.base = next.base();
+            st.max_frame = next.base();
+            drop(st);
+            // The main-file copy of these pages changed: re-key the newest cached version.
+            let mut cache = lock(&self.cache)?;
+            for &(id, frame) in &latest {
+                cache.remove(id, MAIN_FILE);
+                if let Some(p) = cache.get(id, frame) {
+                    cache.remove(id, frame);
+                    cache.insert(id, MAIN_FILE, p);
+                }
+            }
+            drop(g);
+        }
+        ck.backfilled = next.base();
+        let max_len = self
+            .options
+            .checkpoint_frames
+            .max(64)
+            .saturating_mul(2)
+            .saturating_mul(FRAME_SIZE as u64);
+        if let Err(e) = next.start(&self.wal_file, max_len) {
+            // Memory already points at the new generation: stop all writes.
+            self.poisoned.store(true, Ordering::Release);
+            return Err(e);
+        }
+        *wal = next;
+        Ok(Reset::Started)
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // Every transaction holds an Arc<Shared>, so nobody can be reading or
+        // writing here.
+        if let Ok(true) = self.checkpoint(false) {
+            let _ = self.trim_wal();
+        }
+    }
+}

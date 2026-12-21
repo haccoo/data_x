@@ -1,0 +1,145 @@
+import 'dart:io';
+
+import 'package:data_x_flutter/data_x_flutter.dart';
+import 'package:data_x_flutter/src/messages.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// In-memory stand-in for the platform side.
+class FakeHost implements DataXHostApi {
+  FakeHost(this.root);
+
+  final Directory root;
+  final Map<String, Uint8List> keys = {};
+  final List<String> protected = [];
+  final List<String> excluded = [];
+  int writes = 0;
+
+  @override
+  Future<PlatformDirectories> directories() async =>
+      PlatformDirectories(support: '${root.path}/support', noBackup: '${root.path}/nobackup');
+
+  @override
+  Future<Uint8List?> readKey(String alias) async => keys[alias];
+
+  @override
+  Future<void> writeKey(String alias, Uint8List key) async {
+    writes++;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    keys[alias] = key;
+  }
+
+  @override
+  Future<void> deleteKey(String alias) async => keys.remove(alias);
+
+  @override
+  Future<bool> excludeFromBackup(String path) async {
+    excluded.add(path);
+    return true;
+  }
+
+  @override
+  Future<bool> setFileProtection(String path, FileProtection protection) async {
+    protected.add(path);
+    return true;
+  }
+
+  @override
+  // ignore: non_constant_identifier_names
+  BinaryMessenger? get pigeonVar_binaryMessenger => null;
+
+  @override
+  // ignore: non_constant_identifier_names
+  String get pigeonVar_messageChannelSuffix => '';
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late FakeHost host;
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('dx_open');
+    host = FakeHost(root);
+    DataXFlutter.hostApi = host;
+  });
+
+  tearDown(() => root.deleteSync(recursive: true));
+
+  test('plain databases go to the backed-up directory', () async {
+    final db = await DataXFlutter.open('plain', manageLifecycle: false);
+    await db.box<String, int>('b').put('a', 1);
+    await db.close();
+    expect(File('${root.path}/support/plain.dx').existsSync(), isTrue);
+    expect(host.keys, isEmpty);
+    expect(host.protected, contains('${root.path}/support/plain.dx'));
+  });
+
+  test('encrypted databases get a stored key and the no-backup directory', () async {
+    // Two concurrent first opens must agree on one key.
+    final first = DataXFlutter.open('secret', encrypted: true, manageLifecycle: false);
+    final keyRead = DataXFlutter.open('other', encrypted: true, keyAlias: 'data_x/secret', manageLifecycle: false);
+    final dbs = await Future.wait([first, keyRead]);
+    expect(host.writes, 1);
+    expect(host.keys['data_x/secret'], hasLength(32));
+    await dbs[0].box<String, String>('b').put('k', 'v');
+    for (final db in dbs) {
+      await db.close();
+    }
+    expect(File('${root.path}/nobackup/secret.dx').existsSync(), isTrue);
+
+    // Reopening reads the same key; a wrong key is rejected.
+    final again = await DataXFlutter.open('secret', encrypted: true, manageLifecycle: false);
+    expect(again.box<String, String>('b').getSync('k'), 'v');
+    await again.close();
+    host.keys['data_x/secret'] = Uint8List(32);
+    await expectLater(
+      DataXFlutter.open('secret', encrypted: true, manageLifecycle: false),
+      throwsA(isA<WrongKeyException>()),
+    );
+
+    await DataXFlutter.delete('secret');
+    expect(File('${root.path}/nobackup/secret.dx').existsSync(), isFalse);
+    expect(host.keys.containsKey('data_x/secret'), isFalse);
+  });
+
+  test('explicit directories are excluded from backup on request', () async {
+    final dir = '${root.path}/custom';
+    final db = await DataXFlutter.open('c', directory: dir, backup: false, manageLifecycle: false);
+    await db.close();
+    expect(host.excluded, containsAll([dir, '$dir/c.dx']));
+  });
+
+  test('a context opens in the app directories with a stored key', () async {
+    final plain = _AppDatabase('ctx_plain');
+    await plain.open();
+    await plain.settings.put('theme', 'dark');
+    await plain.close();
+    expect(File('${root.path}/support/ctx_plain.dx').existsSync(), isTrue);
+
+    final secret = _AppDatabase('ctx_secret', encrypted: true);
+    await secret.open();
+    await secret.settings.put('k', 'v');
+    await secret.close();
+    expect(File('${root.path}/nobackup/ctx_secret.dx').existsSync(), isTrue);
+    expect(host.keys['data_x/ctx_secret'], hasLength(32));
+
+    await secret.open();
+    expect(secret.settings.getSync('k'), 'v');
+    expect(secret.deleteDatabase, throwsStateError, reason: 'still open');
+    await secret.close();
+    await secret.deleteDatabase();
+    expect(File('${root.path}/nobackup/ctx_secret.dx').existsSync(), isFalse);
+    expect(host.keys.containsKey('data_x/ctx_secret'), isFalse);
+  });
+}
+
+/// A context without tables (no code generation needed).
+class _AppDatabase(String name, {super.encrypted}) extends DataXContext {
+  this : super(name: name, manageLifecycle: false);
+
+  Box<String, dynamic> get settings => box<String, dynamic>('settings');
+
+  @override
+  DataXSchemas get schemas => const DataXSchemas();
+}

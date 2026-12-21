@@ -1,0 +1,10 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    # A separate package with its own options; tool/release.dart check analyzes it.
+    - example/**
+    - android/**
+    - linux/**
+    - windows/**

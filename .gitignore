@@ -1,0 +1,21 @@
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Dart / Flutter
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+coverage/
+**/doc/api/
+**/Flutter/ephemeral/
+.swiftpm/
+.build/
+
+# Rust
+**/target/
+

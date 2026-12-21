@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/data_x_engine", "crates/data_x_ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/hakanberkbalcilar/data_x"
+
+[workspace.dependencies]
+data_x_engine = { path = "crates/data_x_engine" }
+crc32fast = "1.5"
+thiserror = "2.0"
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind" # required: the FFI layer turns panics into error codes with catch_unwind
+strip = "symbols"
+debug = false

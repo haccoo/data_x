@@ -1,0 +1,18 @@
+[package]
+name = "data_x_ffi"
+description = "C ABI for the data_x storage engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "data_x"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+data_x_engine.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,226 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+//! Background checkpoints: readers and writers never wait for them, snapshots
+//! stay intact while pages are copied into the main file, and the WAL is reset
+//! once nobody needs it.
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use common::*;
+use std::ops::Bound;
+
+use data_x_engine::{CollectionKind, Database, ReadOps};
+
+const KEYS: u64 = 24;
+
+fn create(db: &Database) {
+    let mut w = db.begin_write().unwrap();
+    w.create_collection("c", CollectionKind::Table).unwrap();
+    for k in 0..KEYS {
+        w.put("c", &id(k), &value(0), &[]).unwrap();
+    }
+    w.commit().unwrap();
+}
+
+/// 2000 bytes: the keys span several pages, so one commit dirties several.
+fn value(round: u64) -> Vec<u8> {
+    let mut v = vec![(round % 251) as u8; 2000];
+    v[..8].copy_from_slice(&round.to_le_bytes());
+    v
+}
+
+/// Rewrites every key with `round`: a snapshot sees one round for all of them.
+fn write_round(db: &Database, round: u64) {
+    let mut w = db.begin_write().unwrap();
+    for k in 0..KEYS {
+        w.put("c", &id(k), &value(round), &[]).unwrap();
+    }
+    w.commit().unwrap();
+}
+
+/// The round every key of the snapshot holds (asserts they agree).
+fn round_of(r: &impl ReadOps) -> u64 {
+    let mut rounds = Vec::new();
+    r.scan("c", Bound::Unbounded, Bound::Unbounded, false, |_, v| {
+        assert_eq!(v.len(), 2000);
+        let round = u64::from_le_bytes(v[..8].try_into().unwrap());
+        assert!(
+            v[8..].iter().all(|&b| b == (round % 251) as u8),
+            "torn value"
+        );
+        rounds.push(round);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(rounds.len() as u64, KEYS);
+    assert!(
+        rounds.iter().all(|&x| x == rounds[0]),
+        "a snapshot mixes rounds: {rounds:?}"
+    );
+    rounds[0]
+}
+
+fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !f() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn snapshots_stay_intact_while_checkpoints_run() {
+    let dir = TempDir::new("bg-ckpt");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 8);
+    create(&db);
+    let mut pinned = Some(db.begin_read().unwrap()); // the oldest snapshot, for 300 rounds
+    let done = Arc::new(AtomicBool::new(false));
+
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let (db, done) = (db.clone(), Arc::clone(&done));
+            std::thread::spawn(move || {
+                let mut last = 0;
+                let mut reads = 0u64;
+                while !done.load(Ordering::Acquire) || reads < 50 {
+                    let r = db.begin_read().unwrap();
+                    let round = round_of(&r);
+                    assert!(round >= last, "snapshots go back in time: {round} < {last}");
+                    last = round;
+                    // Hold some snapshots across a few commits.
+                    if reads.is_multiple_of(7) {
+                        std::thread::sleep(Duration::from_micros(300));
+                        assert_eq!(round_of(&r), round);
+                    }
+                    reads += 1;
+                }
+            })
+        })
+        .collect();
+
+    for round in 1..=600 {
+        write_round(&db, round);
+        if round == 300 {
+            let p = pinned.take().unwrap();
+            assert_eq!(round_of(&p), 0, "the pinned snapshot is untouched");
+            drop(p); // from now on the WAL can be reset
+        }
+    }
+    done.store(true, Ordering::Release);
+    for r in readers {
+        r.join().unwrap();
+    }
+
+    assert_eq!(round_of(&db.begin_read().unwrap()), 600);
+    db.begin_read().unwrap().check_integrity().unwrap();
+    wait_until("the WAL reset", || db.stats().unwrap().wal_frames < 8 * 8);
+    drop(db);
+    let reopened = open(&dir.db());
+    assert_eq!(round_of(&reopened.begin_read().unwrap()), 600);
+    reopened.begin_read().unwrap().check_integrity().unwrap();
+}
+
+#[test]
+fn a_long_reader_keeps_the_wal_but_never_blocks_writes() {
+    let dir = TempDir::new("bg-long-reader");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 16);
+    create(&db);
+    let reader = db.begin_read().unwrap();
+    let start = Instant::now();
+    for round in 1..=200 {
+        write_round(&db, round);
+    }
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert_eq!(round_of(&reader), 0);
+    assert!(
+        db.stats().unwrap().wal_frames > 16 * 4,
+        "the WAL is kept while a reader needs it"
+    );
+    assert!(!db.checkpoint(false).unwrap(), "no reset with a reader");
+    drop(reader);
+    wait_until("the WAL reset", || db.stats().unwrap().wal_frames < 16 * 8);
+    assert_eq!(round_of(&db.begin_read().unwrap()), 200);
+}
+
+#[test]
+fn explicit_checkpoint_after_background_copies() {
+    let dir = TempDir::new("bg-explicit");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 8);
+    create(&db);
+    for round in 1..=50 {
+        write_round(&db, round);
+    }
+    assert!(db.checkpoint(true).unwrap());
+    assert_eq!(db.stats().unwrap().wal_frames, 0);
+    write_round(&db, 51);
+    drop(db);
+    let reopened = open(&dir.db());
+    assert_eq!(round_of(&reopened.begin_read().unwrap()), 51);
+    reopened.begin_read().unwrap().check_integrity().unwrap();
+}
+
+#[test]
+fn try_begin_write_never_blocks() {
+    let dir = TempDir::new("try-write");
+    let db = open(&dir.db());
+    create(&db);
+    let held = db.begin_write().unwrap();
+    let other = db.clone();
+    let r = std::thread::spawn(move || other.try_begin_write().unwrap().is_none())
+        .join()
+        .unwrap();
+    assert!(r, "the slot is taken");
+    drop(held);
+    let mut w = db.try_begin_write().unwrap().expect("the slot is free");
+    let base = w.txn_id();
+    w.put("c", &id(1), b"x", &[]).unwrap();
+    assert_eq!(w.commit().unwrap(), base + 1);
+    let w = db.begin_write().unwrap();
+    assert_eq!(w.commit().unwrap(), base + 1, "nothing changed: same id");
+    assert_eq!(db.begin_read().unwrap().txn_id(), base + 1);
+}
+
+#[test]
+fn copies_stop_at_the_oldest_snapshot() {
+    let dir = TempDir::new("bg-oldest");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);
+    create(&db);
+    assert!(db.checkpoint(true).unwrap()); // everything in the main file, WAL empty
+    db.release_memory().unwrap();
+    // Reads every page from the main file: no WAL frame precedes its snapshot.
+    let reader = db.begin_read().unwrap();
+    write_round(&db, 1);
+    assert!(!db.checkpoint(false).unwrap(), "the reader needs the WAL");
+    db.release_memory().unwrap(); // no cached page may hide a main-file change
+    assert_eq!(
+        round_of(&reader),
+        0,
+        "round 1 must not reach the main file yet"
+    );
+    drop(reader);
+    assert!(db.checkpoint(false).unwrap());
+    db.release_memory().unwrap();
+    assert_eq!(round_of(&db.begin_read().unwrap()), 1);
+}
+
+#[test]
+fn the_last_reader_to_leave_lets_the_wal_reset() {
+    let dir = TempDir::new("bg-retry");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 16);
+    create(&db);
+    let reader = db.begin_read().unwrap();
+    for round in 1..=100 {
+        write_round(&db, round);
+    }
+    std::thread::sleep(Duration::from_millis(50)); // background runs, cannot reset
+    assert!(db.stats().unwrap().wal_frames > 16);
+    drop(reader); // no further commit: the reader's exit must trigger the reset
+    wait_until("the WAL reset", || db.stats().unwrap().wal_frames == 0);
+}

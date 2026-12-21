@@ -1,0 +1,16 @@
+name: data_x_generator
+description: "Code generator for data_x: entity codecs, table schemas and type-safe query conditions."
+version: 0.1.0
+homepage: "https://datax.haccoo.com"
+resolution: workspace
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  analyzer: ^14.8.0
+  build: ^5.0.0
+  source_gen: ^4.3.1
+
+dev_dependencies:
+  lints: ^6.1.0

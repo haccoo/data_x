@@ -1,0 +1,39 @@
+name: data_x_flutter
+description: "Flutter glue for data_x: re-exports data_x_core and ties databases to the app lifecycle."
+version: 0.1.0
+homepage: "https://datax.haccoo.com"
+resolution: workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.3
+  flutter: ">=3.50.3"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  data_x_core:
+    path: ../data_x_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  pigeon: ^31.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.datax.data_x_flutter
+        pluginClass: DataXFlutterPlugin
+      ios:
+        pluginClass: DataXFlutterPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: DataXFlutterPlugin
+        sharedDarwinSource: true
+      linux:
+        pluginClass: DataXFlutterPlugin
+      windows:
+        pluginClass: DataXFlutterPluginCApi

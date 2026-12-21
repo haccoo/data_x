@@ -1,0 +1,7 @@
+builders:
+  data_x:
+    import: "package:data_x_generator/data_x_generator.dart"
+    builder_factories: ["dataXBuilder"]
+    build_extensions: { ".dart": [".x.dart"] }
+    auto_apply: dependents
+    build_to: source

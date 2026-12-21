@@ -1,0 +1,17 @@
+[package]
+name = "data_x_engine"
+description = "data_x storage engine: paged B+Trees, WAL, snapshot transactions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+crc32fast.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
