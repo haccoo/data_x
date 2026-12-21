@@ -25,10 +25,13 @@ final DataXSchemas _schemas = DataXSchemas(
     Country: _countrySchema,
     City: _citySchema,
     License: _licenseSchema,
+    Article: _articleSchema,
+    Remark: _remarkSchema,
   },
   codecs: <Type, Object>{
     Address: const _$AddressCodec(),
     Person: const _$PersonCodec(),
+    Sketch: const _$SketchCodec(),
   },
 );
 
@@ -2540,6 +2543,369 @@ extension LicenseTable on EntityTable<License> {
   int deleteAllSync([Iterable<int>? ids]) => $dxDeleteAllSync(this, ids);
 }
 
+// ---- Article ----
+
+/// Record encoding of [Article] (generated).
+abstract final class $Article {
+  static void encode(Article e, RecordWriter w) {
+    w.field(56982).writeDateTime(e.createdAt);
+    w.field(11628).writeString(e.title);
+  }
+
+  static Article decode(int id, RecordReader r) {
+    DateTime? _$createdAt;
+    String? _$title;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 0:
+          id = r.input.readInt() ?? id;
+        case 56982:
+          _$createdAt = r.input.readDateTime();
+        case 11628:
+          _$title = r.input.readString();
+        default:
+          r.skip();
+      }
+    }
+    return Article(
+      id: id,
+      createdAt: _$createdAt ?? DateTime.fromMicrosecondsSinceEpoch(0),
+      editedBy: null,
+      title: _$title ?? '',
+      draft: '',
+    );
+  }
+}
+
+/// `copyWith` of [Article]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class ArticleCopyWith {
+  Article call({
+    int id,
+    DateTime createdAt,
+    String? editedBy,
+    String title,
+    String draft,
+  });
+}
+
+final class _ArticleCopyWith implements ArticleCopyWith {
+  const _ArticleCopyWith(this._v);
+
+  final Article _v;
+
+  @override
+  Article call({
+    Object? id = _dxUnset,
+    Object? createdAt = _dxUnset,
+    Object? editedBy = _dxUnset,
+    Object? title = _dxUnset,
+    Object? draft = _dxUnset,
+  }) => Article(
+    id: identical(id, _dxUnset) ? _v.id : id as int,
+    createdAt: identical(createdAt, _dxUnset)
+        ? _v.createdAt
+        : createdAt as DateTime,
+    editedBy: identical(editedBy, _dxUnset) ? _v.editedBy : editedBy as String?,
+    title: identical(title, _dxUnset) ? _v.title : title as String,
+    draft: identical(draft, _dxUnset) ? _v.draft : draft as String,
+  );
+}
+
+extension ArticleCopyWithExtension on Article {
+  ArticleCopyWith get copyWith => _ArticleCopyWith(this);
+}
+
+/// Table schema of [Article] (generated).
+final EntitySchema<Article> _articleSchema = EntitySchema<Article>(
+  name: 'Article',
+  idKind: IdKind.int_,
+  encode: $Article.encode,
+  decode: (id, r) => $Article.decode(id as int, r),
+  getId: (e) => e.id,
+  withId: (e, id) => e.copyWith(id: id as int),
+  immutable: true,
+  indexes: <IndexDef<Article>>[
+    IndexDef<Article>(
+      'createdAt',
+      unique: false,
+      multiEntry: false,
+      fingerprint: 'datetime',
+      keys: (e) {
+        final x = e.createdAt;
+        return [indexKey((w) => w.indexDateTime(x))];
+      },
+    ),
+  ],
+  links: <LinkDef<Article>>[],
+);
+
+/// Id lookups and index conditions of [Article] queries (generated).
+extension ArticleQueryStart on Query<Article, QStart> {
+  Future<Article?> getById(int id) async => $dxGetByIdSync(this, id);
+
+  Article? getByIdSync(int id) => $dxGetByIdSync(this, id);
+
+  /// Entities for [ids] in order; null where missing.
+  Future<List<Article?>> getByIds(Iterable<int> ids) async =>
+      $dxGetByIdsSync(this, ids);
+
+  List<Article?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
+
+  Query<Article, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
+
+  Query<Article, QAfterWhere> idBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) => $dxWhereId(
+    this,
+    lower,
+    upper,
+    includeLower: includeLower,
+    includeUpper: includeUpper,
+  );
+
+  Query<Article, QAfterWhere> idGreaterThan(
+    int value, {
+    bool include = false,
+  }) => $dxWhereId(this, value, null, includeLower: include);
+
+  Query<Article, QAfterWhere> idLessThan(int value, {bool include = false}) =>
+      $dxWhereId(this, null, value, includeUpper: include);
+
+  Query<Article, QAfterWhere> createdAtEqualTo(DateTime value) {
+    final k = indexKey((w) => w.indexDateTime(value));
+    return $dxWhereIndex(this, 'createdAt', Bound(k), Bound(k));
+  }
+
+  Query<Article, QAfterWhere> createdAtBetween(
+    DateTime lower,
+    DateTime upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound(indexKey((w) => w.indexDateTime(lower)), inclusive: includeLower),
+    Bound(indexKey((w) => w.indexDateTime(upper)), inclusive: includeUpper),
+  );
+
+  Query<Article, QAfterWhere> createdAtGreaterThan(
+    DateTime value, {
+    bool include = false,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound(indexKey((w) => w.indexDateTime(value)), inclusive: include),
+    Bound.tagEnd(3),
+  );
+
+  Query<Article, QAfterWhere> createdAtLessThan(
+    DateTime value, {
+    bool include = false,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound.tagStart(3),
+    Bound(indexKey((w) => w.indexDateTime(value)), inclusive: include),
+  );
+
+  /// Every entity with a non-null createdAt, in index order.
+  Query<Article, QAfterWhere> createdAtAny() =>
+      $dxWhereIndex(this, 'createdAt', Bound.tagStart(3), Bound.tagEnd(3));
+}
+
+/// Typed deletes of [Article] (generated).
+extension ArticleTable on EntityTable<Article> {
+  /// Deletes the entity [id]; returns whether it existed.
+  Future<bool> delete(int id) => $dxDelete(this, id);
+
+  bool deleteSync(int id) => $dxDeleteSync(this, id);
+
+  /// Deletes [ids] in one transaction, or every entity when [ids] is null;
+  /// returns how many were deleted.
+  Future<int> deleteAll([Iterable<int>? ids]) => $dxDeleteAll(this, ids);
+
+  int deleteAllSync([Iterable<int>? ids]) => $dxDeleteAllSync(this, ids);
+}
+
+// ---- Remark ----
+
+/// Record encoding of [Remark] (generated).
+abstract final class $Remark {
+  static void encode(Remark e, RecordWriter w) {
+    w.field(56982).writeDateTime(e.createdAt);
+    w.field(62424).writeString(e.text);
+  }
+
+  static Remark decode(int id, RecordReader r) {
+    DateTime? _$createdAt;
+    String? _$text;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 0:
+          id = r.input.readInt() ?? id;
+        case 56982:
+          _$createdAt = r.input.readDateTime();
+        case 62424:
+          _$text = r.input.readString();
+        default:
+          r.skip();
+      }
+    }
+    return Remark(
+      id: id,
+      createdAt: _$createdAt ?? DateTime.fromMicrosecondsSinceEpoch(0),
+      editedBy: null,
+      text: _$text ?? '',
+    );
+  }
+}
+
+/// `copyWith` of [Remark]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class RemarkCopyWith {
+  Remark call({int id, DateTime createdAt, String? editedBy, String text});
+}
+
+final class _RemarkCopyWith implements RemarkCopyWith {
+  const _RemarkCopyWith(this._v);
+
+  final Remark _v;
+
+  @override
+  Remark call({
+    Object? id = _dxUnset,
+    Object? createdAt = _dxUnset,
+    Object? editedBy = _dxUnset,
+    Object? text = _dxUnset,
+  }) => Remark(
+    id: identical(id, _dxUnset) ? _v.id : id as int,
+    createdAt: identical(createdAt, _dxUnset)
+        ? _v.createdAt
+        : createdAt as DateTime,
+    editedBy: identical(editedBy, _dxUnset) ? _v.editedBy : editedBy as String?,
+    text: identical(text, _dxUnset) ? _v.text : text as String,
+  );
+}
+
+extension RemarkCopyWithExtension on Remark {
+  RemarkCopyWith get copyWith => _RemarkCopyWith(this);
+}
+
+/// Table schema of [Remark] (generated).
+final EntitySchema<Remark> _remarkSchema = EntitySchema<Remark>(
+  name: 'Remark',
+  idKind: IdKind.int_,
+  encode: $Remark.encode,
+  decode: (id, r) => $Remark.decode(id as int, r),
+  getId: (e) => e.id,
+  withId: (e, id) => e.copyWith(id: id as int),
+  immutable: true,
+  indexes: <IndexDef<Remark>>[
+    IndexDef<Remark>(
+      'createdAt',
+      unique: false,
+      multiEntry: false,
+      fingerprint: 'datetime',
+      keys: (e) {
+        final x = e.createdAt;
+        return [indexKey((w) => w.indexDateTime(x))];
+      },
+    ),
+  ],
+  links: <LinkDef<Remark>>[],
+);
+
+/// Id lookups and index conditions of [Remark] queries (generated).
+extension RemarkQueryStart on Query<Remark, QStart> {
+  Future<Remark?> getById(int id) async => $dxGetByIdSync(this, id);
+
+  Remark? getByIdSync(int id) => $dxGetByIdSync(this, id);
+
+  /// Entities for [ids] in order; null where missing.
+  Future<List<Remark?>> getByIds(Iterable<int> ids) async =>
+      $dxGetByIdsSync(this, ids);
+
+  List<Remark?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
+
+  Query<Remark, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
+
+  Query<Remark, QAfterWhere> idBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) => $dxWhereId(
+    this,
+    lower,
+    upper,
+    includeLower: includeLower,
+    includeUpper: includeUpper,
+  );
+
+  Query<Remark, QAfterWhere> idGreaterThan(int value, {bool include = false}) =>
+      $dxWhereId(this, value, null, includeLower: include);
+
+  Query<Remark, QAfterWhere> idLessThan(int value, {bool include = false}) =>
+      $dxWhereId(this, null, value, includeUpper: include);
+
+  Query<Remark, QAfterWhere> createdAtEqualTo(DateTime value) {
+    final k = indexKey((w) => w.indexDateTime(value));
+    return $dxWhereIndex(this, 'createdAt', Bound(k), Bound(k));
+  }
+
+  Query<Remark, QAfterWhere> createdAtBetween(
+    DateTime lower,
+    DateTime upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound(indexKey((w) => w.indexDateTime(lower)), inclusive: includeLower),
+    Bound(indexKey((w) => w.indexDateTime(upper)), inclusive: includeUpper),
+  );
+
+  Query<Remark, QAfterWhere> createdAtGreaterThan(
+    DateTime value, {
+    bool include = false,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound(indexKey((w) => w.indexDateTime(value)), inclusive: include),
+    Bound.tagEnd(3),
+  );
+
+  Query<Remark, QAfterWhere> createdAtLessThan(
+    DateTime value, {
+    bool include = false,
+  }) => $dxWhereIndex(
+    this,
+    'createdAt',
+    Bound.tagStart(3),
+    Bound(indexKey((w) => w.indexDateTime(value)), inclusive: include),
+  );
+
+  /// Every entity with a non-null createdAt, in index order.
+  Query<Remark, QAfterWhere> createdAtAny() =>
+      $dxWhereIndex(this, 'createdAt', Bound.tagStart(3), Bound.tagEnd(3));
+}
+
+/// Typed deletes of [Remark] (generated).
+extension RemarkTable on EntityTable<Remark> {
+  /// Deletes the entity [id]; returns whether it existed.
+  Future<bool> delete(int id) => $dxDelete(this, id);
+
+  bool deleteSync(int id) => $dxDeleteSync(this, id);
+
+  /// Deletes [ids] in one transaction, or every entity when [ids] is null;
+  /// returns how many were deleted.
+  Future<int> deleteAll([Iterable<int>? ids]) => $dxDeleteAll(this, ids);
+
+  int deleteAllSync([Iterable<int>? ids]) => $dxDeleteAllSync(this, ids);
+}
+
 // ---- Address ----
 
 /// Record encoding of [Address] (generated).
@@ -2588,6 +2954,59 @@ extension AddressCopyWithExtension on Address {
   AddressCopyWith get copyWith => _AddressCopyWith(this);
 }
 
+// ---- Sketch ----
+
+/// Record encoding of [Sketch] (generated).
+abstract final class $Sketch {
+  static void encode(Sketch e, RecordWriter w) {
+    w.field(62424).writeString(e.text);
+    final _$author = e.author;
+    if (_$author != null) w.field(62764).writeString(_$author);
+  }
+
+  static Sketch decode(RecordReader r) {
+    String? _$text;
+    String? _$author;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 62424:
+          _$text = r.input.readString();
+        case 62764:
+          _$author = r.input.readString();
+        default:
+          r.skip();
+      }
+    }
+    return Sketch(_$text ?? '', -1, _$author);
+  }
+}
+
+/// `copyWith` of [Sketch]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class SketchCopyWith {
+  Sketch call({String text, int cursor, String? author});
+}
+
+final class _SketchCopyWith implements SketchCopyWith {
+  const _SketchCopyWith(this._v);
+
+  final Sketch _v;
+
+  @override
+  Sketch call({
+    Object? text = _dxUnset,
+    Object? cursor = _dxUnset,
+    Object? author = _dxUnset,
+  }) => Sketch(
+    identical(text, _dxUnset) ? _v.text : text as String,
+    identical(cursor, _dxUnset) ? _v.cursor : cursor as int,
+    identical(author, _dxUnset) ? _v.author : author as String?,
+  );
+}
+
+extension SketchCopyWithExtension on Sketch {
+  SketchCopyWith get copyWith => _SketchCopyWith(this);
+}
+
 /// Box value codec of [Address] (generated).
 final class _$AddressCodec extends $DxCodec<Address> {
   const _$AddressCodec();
@@ -2620,4 +3039,22 @@ final class _$PersonCodec extends $DxCodec<Person> {
 
   @override
   Person decode(BytesReader r) => $Person.decode(0, RecordReader(r));
+}
+
+/// Box value codec of [Sketch] (generated).
+final class _$SketchCodec extends $DxCodec<Sketch> {
+  const _$SketchCodec();
+
+  @override
+  void encode(Sketch value, BytesWriter w) {
+    final rw = RecordWriter(w);
+    $Sketch.encode(value, rw);
+    rw.end();
+  }
+
+  @override
+  Sketch decode(BytesReader r) => $Sketch.decode(RecordReader(r));
+
+  @override
+  bool get immutable => true;
 }

@@ -36,7 +36,7 @@ final class DataXTableEngine implements BenchEngine {
 
   @override
   Future<void> open(String directory, {bool encrypted = false}) async {
-    _db = BenchDatabase(directory, 'datax_table')..openSync(key: encrypted ? .raw(_key) : null);
+    _db = BenchDatabase(directory, 'datax_table', encryption: encrypted ? .key(() => .raw(_key)) : null)..openSync();
   }
 
   @override
@@ -95,7 +95,7 @@ final class DataXBoxEngine implements BenchEngine {
 
   @override
   Future<void> open(String directory, {bool encrypted = false}) async {
-    _db = BenchDatabase(directory, 'datax_box')..openSync(key: encrypted ? .raw(_key) : null);
+    _db = BenchDatabase(directory, 'datax_box', encryption: encrypted ? .key(() => .raw(_key)) : null)..openSync();
   }
 
   @override

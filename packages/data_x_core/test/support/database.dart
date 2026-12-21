@@ -75,11 +75,31 @@ class const City({super.id = 0, required final String name, required final int c
 
 class const License({super.id = 0, required final String code}) extends Entity<int>;
 
+/// A base entity, not a table itself: `configure` declares an index and an
+/// ignored field on it, and both apply to every table that extends it.
+abstract class const Audited({super.id = 0, required final DateTime createdAt, final String? editedBy})
+    extends Entity<int>;
+
+class const Article({
+  super.id = 0,
+  required super.createdAt,
+  super.editedBy,
+  required final String title,
+  final String draft = '',
+}) extends Audited;
+
+class const Remark({super.id = 0, required super.createdAt, super.editedBy, required final String text})
+    extends Audited;
+
+/// A box value whose ignored field sits between stored positional ones.
+class const Sketch(final String text, [final int cursor = -1, final String? author]);
+
 class TestDatabase(
   final String dir, {
   final int schemaVersion = 1,
   final FutureOr<void> Function(TestDatabase db, int from, int to)? upgrade,
   super.durability,
+  super.encryption,
 }) extends DataXContext {
   this : super(name: 'test', version: schemaVersion, directory: dir);
 
@@ -94,10 +114,13 @@ class TestDatabase(
   EntityTable<Country> get countries => table<Country>();
   EntityTable<City> get cities => table<City>();
   EntityTable<License> get licenses => table<License>();
+  EntityTable<Article> get articles => table<Article>();
+  EntityTable<Remark> get remarks => table<Remark>();
 
   Box<String, Address> get addresses => box<String, Address>('addresses');
   Box<String, Person> get personCache => box<String, Person>('person_cache');
   Box<String, dynamic> get settings => box<String, dynamic>('settings');
+  Box<int, Sketch> get sketches => box<int, Sketch>('sketches');
 
   @override
   void configure(Indexes ix) {
@@ -110,6 +133,10 @@ class TestDatabase(
     ix.index<User>((x) => x.age);
     ix.index<User>((x) => x.tags);
     ix.index<Invoice>((x) => x.total);
+    ix.index<Audited>((x) => x.createdAt);
+    ix.ignore<Audited>((x) => x.editedBy);
+    ix.ignore<Article>((x) => x.draft);
+    ix.ignore<Sketch>((x) => x.cursor);
   }
 
   @override

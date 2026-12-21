@@ -188,6 +188,33 @@ class Database([final String? path]) extends DataXContext {
 
 The generator reads the getters and the body of `configure`; `configure` itself never runs.
 
+#### What `configure` can declare
+
+| Call | Effect |
+|---|---|
+| `ix.index<T>((x) => x.f)` | secondary index; conditions on `f` run in the engine (every element of a `List`) |
+| `ix.unique<T>((x) => x.f)` | index whose non-null values must be unique |
+| `ix.rename<T>((x) => x.f, from: 'old')` | keeps reading data stored under the old field name |
+| `ix.ignore<T>((x) => x.f)` | never stores `f`; it reads back as its constructor default (or null) |
+
+`T` can also be a base class. A declaration on it applies to every stored class that extends or implements it:
+
+```dart
+abstract class const Audited({super.id = 0, required final DateTime createdAt, final String? editedBy})
+    extends Entity<int>;
+
+class const Article({super.id = 0, required super.createdAt, super.editedBy, required final String title})
+    extends Audited;
+
+@override
+void configure(Indexes ix) {
+  ix.index<Audited>((x) => x.createdAt);  // in every table whose entity extends Audited
+  ix.ignore<Audited>((x) => x.editedBy);  // kept in memory, never written
+}
+```
+
+`ix.ignore` also works on classes stored in boxes or inside entities. An ignored field needs a default value or a nullable type, because data_x rebuilds objects through their constructor.
+
 ### 3. Generate and open
 
 ```bash
@@ -305,18 +332,29 @@ db.notes.watch().listen((_) => ...);                    // any change in the box
 
 ## Encryption
 
-In Flutter, encryption takes one flag. On first open, a random 256-bit key is created and kept in the platform's secure storage: the Keychain, the Android Keystore, libsecret or DPAPI.
+One parameter, `encryption:`, says where the key comes from:
 
 ```dart
-class SecureDb() extends DataXContext {
-  this : super(name: 'vault', encrypted: true);
-  ...
-}
+// data_x creates the key and keeps it for you (Flutter)
+this : super(name: 'vault', encryption: .managed);
+
+// your own key, asked for on every open
+this : super(name: 'vault', encryption: .key(() => .raw(myKeyBytes)));
+this : super(name: 'vault', encryption: .key(() async => .passphrase(await askUser())));
+
+// leave it out for a plain database
+this : super(name: 'app');
 ```
 
-Pages are encrypted with AES-256-GCM, using a fresh nonce for each write and the page id as associated data. The WAL is encrypted too. A wrong key is rejected on open, without touching any data. In pure Dart, pass the key yourself: `open(key: EncryptionKey.raw(bytes))`, or `EncryptionKey.passphrase('…')`, which derives the key with Argon2id.
+| | Key | Where it lives | Default directory |
+|---|---|---|---|
+| `.managed` | random 256-bit, created on first open | Keychain, Android Keystore, libsecret or DPAPI, never leaves the device | no-backup |
+| `.key(...)` | 32 raw bytes, or a passphrase derived with Argon2id | wherever you keep it; the callback runs on every open | backed up |
+| none | — | — | backed up |
 
-Because a stored key never leaves the device, encrypted databases default to the platform's no-backup directory.
+`.managed` needs `data_x_flutter`, because pure Dart has nowhere to keep the key. `backup:` overrides the default directory.
+
+Pages are encrypted with AES-256-GCM, using a fresh nonce for each write and the page id as associated data. The WAL is encrypted too. A wrong key is rejected on open, without touching any data.
 
 ## Durability
 
@@ -336,6 +374,7 @@ Schemas are reconciled every time the database opens:
 - New or changed indexes are created and backfilled, and removed ones are dropped.
 - New fields read as `null` or their constructor default, and removed fields are skipped.
 - A renamed field keeps its stored data with `ix.rename<Car>((x) => x.title, from: 'name')`.
+- A field that becomes `ix.ignore`d stops being written; values already on disk are skipped when read.
 - When `version` grows, `onUpgrade(from, to)` runs once, with every table usable inside it.
 
 ## Maintenance

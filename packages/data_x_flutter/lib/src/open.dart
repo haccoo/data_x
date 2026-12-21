@@ -22,11 +22,13 @@ abstract final class DataXFlutter {
 
   /// Opens (or creates) the database `<directory>/<name>.dx`.
   ///
-  /// With [encrypted], a random 256-bit key is created on first open and kept
-  /// in secure storage under [keyAlias] (default `data_x/<name>`); pass [key]
-  /// to manage the key yourself. [backup] picks the directory when
-  /// [directory] is null: encrypted databases default to the no-backup
-  /// directory because their stored key never leaves the device.
+  /// [encryption] says where the key comes from: with [Encryption.managed] a
+  /// random 256-bit key is created on first open and kept in secure storage
+  /// under [keyAlias] (default `data_x/<name>`); with [Encryption.key] the
+  /// callback returns your key. [backup] picks the directory when [directory]
+  /// is null: databases with a managed key default to the no-backup directory
+  /// because that key never leaves the device; all others to the backed-up
+  /// one.
   ///
   /// [protection] is the iOS data protection class of the files; the default
   /// keeps the database usable in the background after the first unlock.
@@ -36,21 +38,23 @@ abstract final class DataXFlutter {
     int version = 1,
     Migration? onUpgrade,
     Durability durability = .normal,
-    bool encrypted = false,
-    EncryptionKey? key,
+    Encryption? encryption,
     String? keyAlias,
     String? directory,
     bool? backup,
     FileProtection protection = .completeUntilFirstUserAuthentication,
     bool manageLifecycle = true,
   }) async {
-    final isEncrypted = encrypted || key != null;
-    final keepInBackup = backup ?? !isEncrypted;
+    final keepInBackup = backup ?? encryption is! ManagedEncryption;
     final dir = directory ?? await _defaultDirectory(keepInBackup);
     await Directory(dir).create(recursive: true);
     final path = '$dir${Platform.pathSeparator}$name.dx';
 
-    final dbKey = key ?? (encrypted ? EncryptionKey.raw(await _storedKey(keyAlias ?? 'data_x/$name')) : null);
+    final dbKey = switch (encryption) {
+      null => null,
+      ManagedEncryption() => EncryptionKey.raw(await _storedKey(keyAlias ?? 'data_x/$name')),
+      KeyEncryption(:final key) => await key(),
+    };
     final db = await DataX.open(
       path,
       schemas: schemas,

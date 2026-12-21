@@ -47,6 +47,9 @@ String cap(String s) => s[0].toUpperCase() + s.substring(1);
 
 /// A constructor parameter; every one of them fills a field of the same name.
 final class ParamModel(final String name, final bool named, final String? defaultValueCode, final DartType type) {
+  /// Not stored (`ix.ignore`): decoding passes its default (or null).
+  bool ignored = false;
+
   bool get optional => defaultValueCode != null || type.nullabilitySuffix == NullabilitySuffix.question;
 
   /// Type as written, for `copyWith` signatures.
@@ -103,17 +106,80 @@ Iterable<FieldElement> instanceFields(InterfaceElement cls) sync* {
   }
 }
 
-/// Declarations read from `configure(Indexes ix)`.
-final class IndexConfig {
-  /// class → field → unique
-  final Map<String, Map<String, bool>> indexes = {};
+/// One `ix.index` / `ix.unique` / `ix.rename` / `ix.ignore` call.
+final class Declaration(final String method, final InterfaceElement type, final String field, {final String? from}) {
+  /// Whether it applied to at least one stored class (checked at the end).
+  bool used = false;
 
-  /// class → field → stored name
-  final Map<String, Map<String, String>> renames = {};
+  /// Whether it applies to [cls]: declared on [cls] itself or on a supertype
+  /// (a base entity, an interface, a mixin), so every stored subclass gets it.
+  bool appliesTo(InterfaceElement cls) =>
+      sameElement(type, cls) || cls.allSupertypes.any((t) => sameElement(t.element, type));
+
+  String get source => 'ix.$method<${type.name}>((x) => x.$field)';
 }
 
-/// Collects `ix.index<T>((x) => x.f)`, `ix.unique<T>(...)` and
-/// `ix.rename<T>((x) => x.f, from: 'old')` calls.
+bool sameElement(Element a, Element b) =>
+    a == b || (a.name == b.name && a.library?.uri == b.library?.uri && a.library?.uri != null);
+
+/// Declarations read from `configure(Indexes ix)`.
+final class IndexConfig {
+  final List<Declaration> declarations = [];
+
+  Iterable<Declaration> _for(InterfaceElement cls, Set<String> methods) =>
+      declarations.where((d) => methods.contains(d.method) && d.appliesTo(cls));
+
+  /// field → unique, for a table class.
+  Map<String, bool> indexesOf(InterfaceElement cls) {
+    final out = <String, bool>{};
+    for (final d in _for(cls, const {'index', 'unique'})) {
+      d.used = true;
+      out[d.field] = (out[d.field] ?? false) || d.method == 'unique';
+    }
+    return out;
+  }
+
+  /// field → stored name. A declaration on the class itself wins over one on
+  /// a supertype; two different names from supertypes are an error.
+  Map<String, String> renamesOf(InterfaceElement cls) {
+    final own = <String, String>{};
+    final inherited = <String, Declaration>{};
+    for (final d in _for(cls, const {'rename'})) {
+      d.used = true;
+      if (sameElement(d.type, cls)) {
+        own[d.field] = d.from!;
+      } else if (inherited[d.field] case final other? when other.from != d.from) {
+        throw InvalidGenerationSourceError(
+          'data_x: ${cls.name}.${d.field} gets two old names (${other.source}, ${d.source}); '
+          'declare ix.rename<${cls.name}> to choose',
+        );
+      } else {
+        inherited[d.field] = d;
+      }
+    }
+    return {for (final e in inherited.entries) e.key: e.value.from!, ...own};
+  }
+
+  /// Fields that are not stored.
+  Set<String> ignoresOf(InterfaceElement cls) => {
+    for (final d in _for(cls, const {'ignore'})) (d..used = true).field,
+  };
+
+  /// Fails on a declaration that applied to nothing stored in the context.
+  void checkAllUsed(String context) {
+    for (final d in declarations) {
+      if (d.used) continue;
+      final what = d.method == 'index' || d.method == 'unique' ? 'a table' : 'a stored class';
+      throw InvalidGenerationSourceError(
+        'data_x: ${d.source} applies to nothing: ${d.type.name} is not $what of $context, '
+        'and no ${what == 'a table' ? 'table' : 'stored class'} extends or implements it',
+      );
+    }
+  }
+}
+
+/// Collects `ix.index<T>((x) => x.f)`, `ix.unique<T>(...)`,
+/// `ix.rename<T>((x) => x.f, from: 'old')` and `ix.ignore<T>(...)` calls.
 final class ConfigureVisitor extends RecursiveAstVisitor<void> {
   final IndexConfig config = IndexConfig();
 
@@ -121,7 +187,7 @@ final class ConfigureVisitor extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     super.visitMethodInvocation(node);
     final method = node.methodName.name;
-    if (method != 'index' && method != 'unique' && method != 'rename') return;
+    if (!const {'index', 'unique', 'rename', 'ignore'}.contains(method)) return;
     final targetType = node.realTarget?.staticType;
     if (targetType is! InterfaceType || !isCore(targetType.element, 'Indexes')) return;
 
@@ -129,7 +195,7 @@ final class ConfigureVisitor extends RecursiveAstVisitor<void> {
     if (typeArg is! InterfaceType || typeArg.element.name == null) {
       throw InvalidGenerationSourceError('data_x: give the entity type: ix.$method<Entity>((x) => x.field)');
     }
-    final cls = typeArg.element.name!;
+    final type = typeArg.element;
     final args = node.argumentList.arguments;
     final lambda = args.firstOrNull;
     final field = lambda is FunctionExpression ? _fieldOf(lambda) : null;
@@ -144,10 +210,9 @@ final class ConfigureVisitor extends RecursiveAstVisitor<void> {
       if (value is! SimpleStringLiteral) {
         throw InvalidGenerationSourceError('data_x: ix.rename needs a string literal `from:` (${node.toSource()})');
       }
-      (config.renames[cls] ??= {})[field] = value.value;
+      config.declarations.add(Declaration(method, type, field, from: value.value));
     } else {
-      final fields = config.indexes[cls] ??= {};
-      fields[field] = (fields[field] ?? false) || method == 'unique';
+      config.declarations.add(Declaration(method, type, field));
     }
   }
 
@@ -287,11 +352,35 @@ List<FieldModel> _storedFields(
   Set<String> skip,
 ) {
   final name = cls.name!;
-  final renames = config.renames[name] ?? const {};
+  final renames = config.renamesOf(cls);
+  final ignores = config.ignoresOf(cls);
+  for (final field in ignores) {
+    final p = params.where((p) => p.name == field).firstOrNull;
+    if (p == null) {
+      throw InvalidGenerationSourceError(
+        'ix.ignore: "$field" is not a constructor parameter of $name, so it is never stored anyway',
+        element: cls,
+      );
+    }
+    if (field == 'id' || skip.contains(field)) {
+      throw InvalidGenerationSourceError(
+        'ix.ignore: $name.$field is ${field == 'id' ? 'the id' : 'a relation'}, which ix.ignore cannot change',
+        element: cls,
+      );
+    }
+    if (!p.optional) {
+      throw InvalidGenerationSourceError(
+        'ix.ignore: $name.$field needs a default value or a nullable type: '
+        'data_x rebuilds $name through its constructor, and an ignored field reads as that default',
+        element: cls,
+      );
+    }
+    p.ignored = true;
+  }
   final out = <FieldModel>[];
   final usedIds = <int, String>{};
   for (final p in params) {
-    if (skip.contains(p.name)) continue;
+    if (skip.contains(p.name) || p.ignored) continue;
     final f = fields[p.name]!;
     final storedName = renames[p.name] ?? p.name;
     final id = fieldIdOf(storedName);
@@ -307,7 +396,10 @@ List<FieldModel> _storedFields(
   }
   for (final field in renames.keys) {
     if (!out.any((f) => f.name == field)) {
-      throw InvalidGenerationSourceError('ix.rename: $name has no stored field "$field"', element: cls);
+      throw InvalidGenerationSourceError(
+        'ix.rename: $name has no stored field "$field"${ignores.contains(field) ? ' (it is ignored)' : ''}',
+        element: cls,
+      );
     }
   }
   return out;
@@ -327,10 +419,9 @@ void attachIndexes(List<ClassModel> entities, IndexConfig config) {
     f.index = IndexModel(f.storedName, unique || (existing?.unique ?? false), multi, key);
   }
 
-  for (final MapEntry(key: cls, value: fields) in config.indexes.entries) {
-    final m = byName[cls];
-    if (m == null) throw InvalidGenerationSourceError('index declared on $cls, which is not a table of this database');
-    for (final MapEntry(key: field, value: unique) in fields.entries) {
+  // Declared on the table class or on a supertype of it (a base entity).
+  for (final m in entities) {
+    for (final MapEntry(key: field, value: unique) in config.indexesOf(m.element).entries) {
       add(m, field, unique);
     }
   }

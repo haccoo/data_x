@@ -7,11 +7,12 @@ import 'open.dart';
 /// A database defined as a class (see the `DataXContext` of data_x_core), opened
 /// in the app's private storage.
 ///
-/// Plain databases go to the backed-up support directory; with [encrypted] a
-/// random 256-bit key is created on first open, kept in the platform's secure
-/// storage under `data_x/<name>`, and the file goes to the no-backup directory
-/// (the key never leaves the device). [backup] overrides that choice, and
-/// `directory` (constructor or `open`) overrides the directory itself.
+/// With `encryption: .managed` a random 256-bit key is created on first open,
+/// kept in the platform's secure storage under `data_x/<name>`, and the file
+/// goes to the no-backup directory (the key never leaves the device). Plain
+/// databases and those with `encryption: .key(...)` go to the backed-up
+/// support directory. [backup] overrides that choice, and `directory`
+/// (constructor or `open`) overrides the directory itself.
 /// [protection] is the iOS data protection class of the files. With
 /// [manageLifecycle] the database checkpoints when the app is backgrounded and
 /// trims caches on memory pressure.
@@ -20,21 +21,20 @@ abstract class DataXContext({
   super.version,
   super.directory,
   super.durability,
-  final bool encrypted = false,
+  super.encryption,
   final bool? backup,
   final FileProtection protection = .completeUntilFirstUserAuthentication,
   final bool manageLifecycle = true,
 }) extends core.DataXContext {
   @override
-  Future<DataX> openDatabase({required String? directory, required EncryptionKey? key, required Migration onUpgrade}) =>
+  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) =>
       DataXFlutter.open(
         name,
         schemas: [...schemas.tables.values],
         version: version,
         onUpgrade: onUpgrade,
         durability: durability,
-        encrypted: encrypted,
-        key: key,
+        encryption: encryption,
         directory: directory,
         backup: backup,
         protection: protection,

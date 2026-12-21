@@ -77,8 +77,8 @@ void main() {
 
   test('encrypted databases get a stored key and the no-backup directory', () async {
     // Two concurrent first opens must agree on one key.
-    final first = DataXFlutter.open('secret', encrypted: true, manageLifecycle: false);
-    final keyRead = DataXFlutter.open('other', encrypted: true, keyAlias: 'data_x/secret', manageLifecycle: false);
+    final first = DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false);
+    final keyRead = DataXFlutter.open('other', encryption: .managed, keyAlias: 'data_x/secret', manageLifecycle: false);
     final dbs = await Future.wait([first, keyRead]);
     expect(host.writes, 1);
     expect(host.keys['data_x/secret'], hasLength(32));
@@ -89,18 +89,43 @@ void main() {
     expect(File('${root.path}/nobackup/secret.dx').existsSync(), isTrue);
 
     // Reopening reads the same key; a wrong key is rejected.
-    final again = await DataXFlutter.open('secret', encrypted: true, manageLifecycle: false);
+    final again = await DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false);
     expect(again.box<String, String>('b').getSync('k'), 'v');
     await again.close();
     host.keys['data_x/secret'] = Uint8List(32);
     await expectLater(
-      DataXFlutter.open('secret', encrypted: true, manageLifecycle: false),
+      DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false),
       throwsA(isA<WrongKeyException>()),
     );
 
     await DataXFlutter.delete('secret');
     expect(File('${root.path}/nobackup/secret.dx').existsSync(), isFalse);
     expect(host.keys.containsKey('data_x/secret'), isFalse);
+  });
+
+  test('your own key: nothing stored, backed-up directory, wrong key rejected', () async {
+    final key = EncryptionKey.raw(Uint8List.fromList(List.generate(32, (i) => i)));
+    var asked = 0;
+    final db = _AppDatabase('own', encryption: .key(() async {
+      asked++;
+      return key;
+    }));
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.close();
+    expect(asked, 1);
+    expect(host.keys, isEmpty, reason: 'your key is never stored');
+    expect(File('${root.path}/support/own.dx').existsSync(), isTrue, reason: 'backed up by default');
+    expect(String.fromCharCodes(File('${root.path}/support/own.dx').readAsBytesSync()), isNot(contains('settings')));
+
+    await db.open();
+    expect(db.settings.getSync('k'), 'v');
+    await db.close();
+    expect(asked, 2, reason: 'asked on every open');
+
+    final wrong = _AppDatabase('own', encryption: .key(() => EncryptionKey.raw(Uint8List(32))));
+    await expectLater(wrong.open(), throwsA(isA<WrongKeyException>()));
+    expect(wrong.isOpen, isFalse);
   });
 
   test('explicit directories are excluded from backup on request', () async {
@@ -117,7 +142,7 @@ void main() {
     await plain.close();
     expect(File('${root.path}/support/ctx_plain.dx').existsSync(), isTrue);
 
-    final secret = _AppDatabase('ctx_secret', encrypted: true);
+    final secret = _AppDatabase('ctx_secret', encryption: .managed);
     await secret.open();
     await secret.settings.put('k', 'v');
     await secret.close();
@@ -135,7 +160,7 @@ void main() {
 }
 
 /// A context without tables (no code generation needed).
-class _AppDatabase(String name, {super.encrypted}) extends DataXContext {
+class _AppDatabase(String name, {super.encryption}) extends DataXContext {
   this : super(name: name, manageLifecycle: false);
 
   Box<String, dynamic> get settings => box<String, dynamic>('settings');

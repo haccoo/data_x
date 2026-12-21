@@ -95,11 +95,7 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
       values[c.name!] = analyzeValueClass(c, config, needsValue);
     }
     attachIndexes(entities.where((e) => idTypes.containsKey(e.className)).toList(), config);
-    for (final cls in config.renames.keys) {
-      if (!entities.any((e) => e.className == cls) && !values.containsKey(cls)) {
-        throw InvalidGenerationSourceError('ix.rename on $cls, which is not stored in ${context.name}');
-      }
-    }
+    config.checkAllUsed(context.name!);
     final allModels = {for (final m in [...entities, ...values.values]) m.className: m};
     _models = allModels;
     for (final c in boxTypes) {
@@ -186,6 +182,8 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
       final String? expr;
       if (p.name == 'id' && idType != null) {
         expr = 'id';
+      } else if (p.ignored) {
+        expr = p.defaultValueCode ?? 'null'; // ix.ignore: not stored
       } else if (m.field(p.name) case final f?) {
         expr = f.type.nullable ? _var(f.name) : '${_var(f.name)} ?? ${p.defaultValueCode ?? f.type.defaultValue}';
       } else if (p.optional) {

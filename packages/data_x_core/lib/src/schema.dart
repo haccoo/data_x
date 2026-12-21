@@ -21,6 +21,11 @@ abstract class const Entity<K extends Object>({required final K id});
 
 /// Index declarations of a [DataXContext], read by `data_x_generator` from the
 /// body of `configure`. The calls do nothing at runtime.
+///
+/// `T` may also be a supertype of stored classes (a base entity, an interface
+/// or a mixin): the declaration then applies to every stored class that
+/// extends or implements it, e.g. `ix.index<BaseEntity>((x) => x.createdAt)`
+/// indexes `createdAt` in every table whose entity extends `BaseEntity`.
 final class const Indexes._() {
   /// A secondary index on [field]: index conditions on it run in the engine.
   /// On a `List` field every element is indexed.
@@ -32,6 +37,11 @@ final class const Indexes._() {
   /// Keeps reading data stored under the field name [from] after the Dart
   /// field was renamed.
   void rename<T>(Object? Function(T x) field, {required String from}) {}
+
+  /// Does not store [field]: it is written nowhere and reads back as its
+  /// constructor default (or null), so it needs a default or a nullable type.
+  /// Works for entities and for classes stored in boxes or inside entities.
+  void ignore<T>(Object? Function(T x) field) {}
 }
 
 /// How an entity id is stored as a primary key.
@@ -139,6 +149,7 @@ final class IndexDef<T>(
 /// A relation loaded by a generated `includeX()` query method.
 sealed class LinkDef<T>(
   final String name, {
+
   /// Position, in the target's links, of the link that points back (the
   /// forward link a backlink's foreign key belongs to, or the backlink of a
   /// forward link's foreign key); null when the target has none.

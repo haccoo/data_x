@@ -19,7 +19,7 @@ class const BenchBlob(final Uint8List data, {super.id = 0}) extends Entity<int>;
 
 /// data_x side of the benchmark: tables (users with a unique email and an age
 /// index, blobs) and the same data as boxes.
-class BenchDatabase(final String dir, String name, {super.durability}) extends DataXContext {
+class BenchDatabase(final String dir, String name, {super.durability, super.encryption}) extends DataXContext {
   this : super(name: name, directory: dir, manageLifecycle: false);
 
   EntityTable<BenchUser> get users => table<BenchUser>();

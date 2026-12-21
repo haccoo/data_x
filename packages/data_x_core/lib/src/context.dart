@@ -6,6 +6,31 @@ import 'data_x.dart';
 import 'native/native.dart';
 import 'schema.dart';
 
+/// Where the encryption key of a [DataXContext] comes from. Leave
+/// `encryption` out (null) for a plain database.
+///
+/// ```dart
+/// this : super(name: 'vault', encryption: .managed);                // data_x_flutter keeps the key
+/// this : super(name: 'vault', encryption: .key(() => readMyKey()));  // your key, asked on every open
+/// ```
+sealed class const Encryption() {
+  /// A random 256-bit key created on first open and kept in the platform's
+  /// secure storage (Keychain, Android Keystore, libsecret, DPAPI) under
+  /// `data_x/<name>`. Needs `data_x_flutter`: pure Dart has nowhere to keep
+  /// the key, so opening fails there.
+  static const Encryption managed = ManagedEncryption();
+
+  /// Your own key, returned by [key] on every open (a raw 32-byte key or a
+  /// passphrase). The same key is needed every time; a wrong one is rejected.
+  static Encryption key(FutureOr<EncryptionKey> Function() key) => KeyEncryption(key);
+}
+
+/// See [Encryption.managed].
+final class const ManagedEncryption() extends Encryption;
+
+/// See [Encryption.key].
+final class const KeyEncryption(final FutureOr<EncryptionKey> Function() key) extends Encryption;
+
 /// A database defined as a class: tables and boxes are getters, indexes are
 /// declared in [configure], and `data_x_generator` writes everything else
 /// (codecs, schemas, queries, `copyWith`) into one `<file>.x.dart` part.
@@ -41,6 +66,10 @@ abstract class DataXContext({
   final int version = 1,
   final String? directory,
   final Durability durability = .normal,
+
+  /// Where the key comes from: [Encryption.managed], [Encryption.key], or
+  /// null for a plain database.
+  final Encryption? encryption,
 }) {
   DataX? _db;
   final Map<Type, EntityTable<Object?>> _tables = {};
@@ -61,15 +90,13 @@ abstract class DataXContext({
   /// The underlying database (stats, checkpoints, integrity checks, changes).
   DataX get dataX => _db ?? (throw StateError('data_x: $runtimeType is not open; call open() first'));
 
-  /// Opens the database. [directory] overrides the constructor's; [key]
-  /// encrypts the database (the same key is needed on every open).
-  Future<void> open({String? directory, EncryptionKey? key}) async {
+  /// Opens the database. [directory] overrides the constructor's.
+  Future<void> open({String? directory}) async {
     if (isOpen) throw StateError('data_x: $runtimeType is already open');
     _tables.clear();
     try {
       _db = await openDatabase(
         directory: directory ?? this.directory,
-        key: key,
         onUpgrade: (db, from, to) {
           _db = db;
           return onUpgrade(from, to);
@@ -81,8 +108,9 @@ abstract class DataXContext({
     }
   }
 
-  /// Synchronous [open]; [onUpgrade] must complete synchronously.
-  void openSync({String? directory, EncryptionKey? key}) {
+  /// Synchronous [open]; [onUpgrade] and an [Encryption.key] callback must
+  /// complete synchronously.
+  void openSync({String? directory}) {
     if (isOpen) throw StateError('data_x: $runtimeType is already open');
     _tables.clear();
     try {
@@ -91,7 +119,15 @@ abstract class DataXContext({
         schemas: [...schemas.tables.values],
         version: version,
         durability: durability,
-        key: key,
+        key: switch (encryption) {
+          null => null,
+          final e => switch (_keyOf(e)) {
+            final EncryptionKey k => k,
+            Future<EncryptionKey>() => throw StateError(
+              'data_x: the Encryption.key callback of $runtimeType returned a Future; use open()',
+            ),
+          },
+        },
         onUpgrade: (db, from, to) {
           _db = db;
           if (onUpgrade(from, to) is Future) {
@@ -107,15 +143,25 @@ abstract class DataXContext({
 
   /// Opens the engine. `data_x_flutter` overrides this to pick app directories,
   /// stored keys, file protection and lifecycle handling.
-  Future<DataX> openDatabase({required String? directory, required EncryptionKey? key, required Migration onUpgrade}) =>
-      DataX.open(
-        pathIn(_directoryOrThrow(directory)),
-        schemas: [...schemas.tables.values],
-        version: version,
-        onUpgrade: onUpgrade,
-        durability: durability,
-        key: key,
-      );
+  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) async => DataX.open(
+    pathIn(_directoryOrThrow(directory)),
+    schemas: [...schemas.tables.values],
+    version: version,
+    onUpgrade: onUpgrade,
+    durability: durability,
+    key: switch (encryption) {
+      null => null,
+      final e => await _keyOf(e),
+    },
+  );
+
+  FutureOr<EncryptionKey> _keyOf(Encryption e) => switch (e) {
+    KeyEncryption(:final key) => key(),
+    ManagedEncryption() => throw UnsupportedError(
+      'data_x: Encryption.managed needs data_x_flutter (it keeps the key in the platform\'s secure storage); '
+      'in pure Dart pass Encryption.key(...)',
+    ),
+  };
 
   /// Path of the database file in [directory].
   String pathIn(String directory) => '$directory${Platform.pathSeparator}$name.dx';

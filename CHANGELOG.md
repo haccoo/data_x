@@ -26,6 +26,9 @@ The first release.
 - Boxes: `int` or `String` keys, typed or dynamic values, ordered range reads, `watch()` and `watchKey()`.
 - Transactions with `write()` / `writeSync()` that roll back on any exception.
 - An object cache shared between reads for immutable entities.
+- One `encryption:` parameter on the context says where the key comes from: `.managed` (created and stored by data_x_flutter), `.key(() => ...)` (your own key, asked on every open) or none.
+- `ix.ignore<T>((x) => x.field)` keeps a field out of storage; it reads back as its constructor default.
+- `configure` declarations on a base class (`ix.index<BaseEntity>((x) => x.createdAt)`) apply to every table and stored class that extends or implements it.
 - A code generator that writes codecs, schemas, `copyWith`, queries, includes and typed deletes.
 
 ### Flutter (`data_x_flutter`)
