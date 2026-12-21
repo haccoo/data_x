@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "data_x_engine"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "data_x_ffi"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "data_x_engine",
 ]

@@ -4,7 +4,7 @@
 //   dart run tool/release.dart bindings            regenerate data_x.h and the Dart bindings
 //   dart run tool/release.dart build [targets]     build prebuilt engines + checksums.json
 //   dart run tool/release.dart changelog <x.y.z>   date the Unreleased CHANGELOG section, copy it to the packages
-//   dart run tool/release.dart readme              copy README.md to the packages, adapted for pub.dev
+//   dart run tool/release.dart readme              write each package's README from README.md, for pub.dev
 //   dart run tool/release.dart check               fmt, clippy, cargo test, analyze, tests
 //   dart run tool/release.dart release <x.y.z>     all of the above, then commit and tag
 //
@@ -178,13 +178,74 @@ Future<void> changelog(String version) async {
 const _repo = 'https://github.com/hakanberkbalcilar/data_x';
 const _raw = 'https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main';
 
-/// Copies the root README.md to each package, adapted for pub.dev, which
-/// renders neither GitHub math nor `<picture>` and resolves no relative links:
+/// Which `## ` sections of the root README each package page shows: `keep`
+/// lists them (new sections stay out), `drop` names the ones left out (new
+/// sections go in). Contents is rebuilt from what remains.
+const _readmeSections = <String, ({Set<String>? keep, Set<String> drop})>{
+  'data_x_core': (keep: null, drop: {'Platforms', 'Example app'}),
+  'data_x_generator': (
+    keep: {'Contents', 'Getting started', 'Tables and queries', 'Relations and includes', 'License', 'A confession'},
+    drop: {},
+  ),
+  'data_x_flutter': (keep: null, drop: {}),
+};
+
+/// Writes each package's README.md from the root README.md, adapted for
+/// pub.dev, which renders neither GitHub math nor `<picture>` and resolves no
+/// relative links:
+/// - `<!-- only: core, flutter -->…<!-- /only -->` (inline or on lines of
+///   their own) keeps its content only on the named package pages, and
+///   `<!-- add: core` … `-->` adds content that GitHub never shows (package
+///   names: core, generator, flutter; the root README shows only the first),
+/// - [_readmeSections] picks the sections, and Contents lists those left,
+/// - `package:data_x_flutter/data_x_flutter.dart` imports become data_x_core's
+///   on the core page,
 /// - the light/dark `<picture>` logo becomes the badge mark (readable on both),
 /// - best values (`$\color{green}{\text{𝟱.𝟳𝟭}}…$`) become plain bold `**5.71**`,
 /// - relative links and image sources point at the GitHub repository.
 void readme() {
-  var text = File(_p('README.md')).readAsStringSync();
+  final source = File(_p('README.md')).readAsStringSync();
+  for (final pkg in _packages) {
+    _write(_p('packages/$pkg/README.md'), _readmeFor(pkg, source));
+  }
+}
+
+String _readmeFor(String pkg, String source) {
+  final short = pkg.substring('data_x_'.length);
+  bool named(String list) => list.split(',').map((n) => n.trim()).contains(short);
+  var text = source
+      .replaceAllMapped(RegExp(r'<!-- add: ([\w, ]+)\n(.*?)\n-->', dotAll: true), (m) => named(m[1]!) ? m[2]! : '')
+      .replaceAllMapped(
+        RegExp(r'<!-- only: ([\w, ]+) -->(.*?)<!-- /only -->', dotAll: true),
+        (m) => named(m[1]!) ? m[2]! : '',
+      );
+  if (text.contains('<!-- only') || text.contains('<!-- add') || text.contains('<!-- /only')) {
+    _fail('README.md has an unclosed <!-- only --> or <!-- add --> marker');
+  }
+
+  // Sections: the head (before the first `## `), then one chunk per heading.
+  final sections = text.split(RegExp(r'(?=^## )', multiLine: true));
+  final rule = _readmeSections[pkg]!;
+  bool shown(String chunk) {
+    if (!chunk.startsWith('## ')) return true;
+    final title = chunk.substring(3, chunk.indexOf('\n')).trim();
+    return (rule.keep == null || rule.keep!.contains(title)) && !rule.drop.contains(title);
+  }
+
+  final kept = sections.where(shown).toList();
+  final titles = [
+    for (final c in kept)
+      if (c.startsWith('## ')) c.substring(3, c.indexOf('\n')).trim(),
+  ].where((t) => t != 'Contents');
+  String anchor(String t) => t.toLowerCase().replaceAll(RegExp(r'[^a-z0-9 -]'), '').replaceAll(' ', '-');
+  text = kept.join().replaceFirstMapped(
+    RegExp(r'(## Contents\n\n)(?:- \[[^\n]*\n)+'),
+    (m) => '${m[1]}${titles.map((t) => '- [$t](#${anchor(t)})\n').join()}',
+  );
+  if (short == 'core') {
+    text = text.replaceAll('package:data_x_flutter/data_x_flutter.dart', 'package:data_x_core/data_x_core.dart');
+  }
+
   text = text.replaceFirstMapped(
     RegExp(r'<picture>.*?</picture>', dotAll: true),
     (_) => '<img src="$_raw/assets/brand/mark.svg" alt="data_x" width="120">',
@@ -199,9 +260,13 @@ void readme() {
   if (text.contains(r'\color') || text.contains('<picture>')) {
     _fail('README.md has GitHub-only markup left for pub.dev');
   }
-  for (final pkg in _packages) {
-    _write(_p('packages/$pkg/README.md'), text);
-  }
+
+  // Tidy what removed parts leave behind: repeated rules, runs of blank lines.
+  text = text
+      .replaceAllMapped(RegExp(r'(\n---\n)(?:\s*\n---\n)+'), (m) => m[1]!)
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .replaceAll(RegExp(r'\s*\n---\s*$'), '\n');
+  return text.endsWith('\n') ? text : '$text\n';
 }
 
 /// Everything that must pass before a release.

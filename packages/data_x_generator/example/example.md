@@ -1,44 +1,32 @@
 # data_x_generator example
 
-Add the packages:
+**1. Add the packages**
 
 ```bash
 flutter pub add data_x_flutter dev:data_x_generator dev:build_runner
 ```
 
-Write plain classes and a database in `lib/database.dart`. Note the `part` line:
+**2. Write plain classes** in `lib/database.dart`, with a `part` line for the generated file:
 
 ```dart
 import 'package:data_x_flutter/data_x_flutter.dart';
 
 part 'database.x.dart';
 
-class const Folder({
-  super.id = 0,
-  required final String name,
-  final List<Note> notes = const [], // backlink through Note.folderId
+class const Todo({
+  super.id = 0, // 0 = the database assigns an id on put
+  required final String title,
+  final bool done = false,
 }) extends Entity<int>;
 
-class const Note({
-  super.id = 0,
-  required final int folderId,
-  required final String text,
-  required final DateTime createdAt,
-  final String draft = '',
-  final Folder? folder, // forward link through folderId
-}) extends Entity<int>;
+class AppDatabase() extends DataXContext {
+  this : super(name: 'todos');
 
-class NotesDatabase() extends DataXContext {
-  this : super(name: 'notes');
-
-  EntityTable<Folder> get folders => table<Folder>();
-  EntityTable<Note> get notes => table<Note>();
+  EntityTable<Todo> get todos => table<Todo>();
 
   @override
   void configure(Indexes ix) {
-    ix.unique<Folder>((x) => x.name);
-    ix.index<Note>((x) => x.createdAt);
-    ix.ignore<Note>((x) => x.draft);
+    ix.index<Todo>((x) => x.done);
   }
 
   @override
@@ -46,29 +34,29 @@ class NotesDatabase() extends DataXContext {
 }
 ```
 
-Generate `lib/database.x.dart`:
+**3. Run the generator**
 
 ```bash
-dart run build_runner build
+dart run build_runner build   # or: dart run build_runner watch
 ```
 
-Everything below comes from the generated part:
+It writes `lib/database.x.dart`, which gives you:
 
 ```dart
-final db = NotesDatabase();
+final db = AppDatabase();
 await db.open();
 
-final work = await db.folders.put(const Folder(name: 'Work'));
-final note = await db.notes.put(Note(folderId: work.id, text: 'Ship it', createdAt: DateTime.now()));
+// `_schemas`: how Todo is stored, read and indexed.
+final todo = await db.todos.put(const Todo(title: 'Buy milk'));
 
-// Index conditions, generated per index.
-final today = await db.notes.query().createdAtGreaterThan(DateTime.now().subtract(const Duration(days: 1))).get();
-final byName = await db.folders.query().nameEqualTo('Work').getFirst();
+// copyWith, typed per field.
+await db.todos.put(todo.copyWith(done: true));
 
-// Includes, generated per relation.
-final folders = await db.folders.query().includeNotes().get();
+// A query condition for each index in configure.
+final open = await db.todos.query().doneEqualTo(false).get();
 
-// Typed copyWith and deletes.
-await db.notes.put(note.copyWith(text: 'Shipped'));
-await db.notes.delete(note.id);
+// A typed delete.
+await db.todos.delete(todo.id);
 ```
+
+If something cannot work, for example a constructor parameter without a matching field, the build fails with a message that says how to fix it.

@@ -6,6 +6,12 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## 0.1.3 - 2026-12-21
+
+### Tooling and docs
+- Each package page on pub.dev shows only what concerns that package, and the install instructions are current.
+- The Example tab of every package shows a short todo example.
+
 ## 0.1.1 - 2026-12-21
 
 ### Flutter

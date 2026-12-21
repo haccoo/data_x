@@ -39,8 +39,6 @@ identical(cars.first.passengers.first.car, cars.first); // true
 - [Platforms](#platforms)
 - [How it works](#how-it-works)
 - [Example app](#example-app)
-- [Development](#development)
-- [Status](#status)
 - [License](#license)
 - [A confession](#a-confession)
 
@@ -123,18 +121,13 @@ The example app also runs the benchmark on a device: open **Benchmark** on its h
 
 ### Install
 
-> data_x is not on pub.dev yet. Until the first release, depend on this repository. A Rust toolchain (`rustup`, stable) is then needed, because the engine is built from source by the build hook. Published versions ship prebuilt engines.
+Flutter apps:
 
-```yaml
-dependencies:
-  data_x_flutter: ^0.1.0      # Flutter apps (pure Dart: data_x_core)
-
-dev_dependencies:
-  build_runner: ^2.17.2
-  data_x_generator: ^0.1.0
+```bash
+flutter pub add data_x_flutter dev:data_x_generator dev:build_runner
 ```
 
-Requirements: Dart `^3.14.3`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24.
+Requirements: Dart `^3.14.3`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24. Prebuilt engines ship for iOS, Android and macOS; Linux and Windows follow in a later version.
 
 ### 1. Define entities
 
@@ -335,7 +328,9 @@ One parameter, `encryption:`, says where the key comes from:
 ```dart
 // data_x creates the key and keeps it for you (Flutter)
 this : super(name: 'vault', encryption: .managed);
+```
 
+```dart
 // your own key, asked for on every open
 this : super(name: 'vault', encryption: .key(() => .raw(myKeyBytes)));
 this : super(name: 'vault', encryption: .key(() async => .passphrase(await askUser())));
@@ -439,43 +434,6 @@ Dart (Table / Box API) ──FFI──► data_x_ffi (C ABI) ──► Database
 cd packages/data_x_flutter/example
 flutter run
 ```
-
-## Development
-
-```
-native/                     Rust workspace: data_x_engine (pure Rust) + data_x_ffi (C ABI)
-packages/data_x_core/       pure Dart API, bindings, codecs, build hook
-packages/data_x_generator/  code generator (one *.x.dart part per database)
-packages/data_x_flutter/    Flutter glue: directories, key storage, lifecycle (Pigeon)
-tool/release.dart           versions, bindings, prebuilt engines, changelog, checks, tag
-```
-
-```bash
-flutter pub get
-dart run melos run analyze
-dart run melos run test
-(cd native && cargo test && cargo clippy --all-targets -- -D warnings)
-dart run tool/release.dart check     # everything above in one go
-```
-
-[`CLAUDE.md`](https://github.com/hakanberkbalcilar/data_x/blob/main/CLAUDE.md) is the design blueprint: engine rules, the FFI contract, encodings and the API shape.
-
-## Status
-
-data_x is at **0.1.0** and has not been released yet. Done so far:
-
-- the engine (WAL, recovery, checkpoints, snapshot readers, compaction)
-- encryption
-- the Dart API with the generator
-- Flutter integration on iOS, Android and macOS
-- the release tool and the benchmark
-
-Still to come:
-
-- re-keying an encrypted database
-- running the example on Linux and Windows hosts
-
-See [CHANGELOG.md](https://github.com/hakanberkbalcilar/data_x/blob/main/CHANGELOG.md) for what changed in each version.
 
 ## License
 

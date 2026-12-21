@@ -1,71 +1,54 @@
-// A small data_x database in pure Dart: a table with an index and a relation,
-// a key-value box, a transaction and a query.
+// A todo list in pure Dart: define, open, write, query, update, delete.
 //
 // `example.x.dart` is written by data_x_generator: `dart run build_runner build`.
-// In a Flutter app, depend on data_x_flutter instead (same API, plus app
-// directories, key storage and lifecycle handling).
 import 'dart:io';
 
 import 'package:data_x_core/data_x_core.dart';
 
 part 'example.x.dart';
 
-/// A note in a folder. `id: 0` lets the database assign the id on put.
-class const Note({
-  super.id = 0,
-  required final int folderId,
-  required final String text,
-  required final DateTime createdAt,
-  final Folder? folder, // forward link through folderId, loaded on demand
+/// One stored table: every constructor parameter is a field in the database.
+class const Todo({
+  super.id = 0, // 0 = the database assigns an id on put
+  required final String title,
+  final bool done = false,
 }) extends Entity<int>;
 
-/// A folder; its notes are a backlink through `Note.folderId`.
-class const Folder({super.id = 0, required final String name, final List<Note> notes = const []}) extends Entity<int>;
+/// The database: one getter per table or box.
+class AppDatabase(String directory) extends DataXContext {
+  this : super(name: 'todos', directory: directory);
 
-class NotesDatabase([final String? path]) extends DataXContext {
-  this : super(name: 'notes', directory: path);
-
-  EntityTable<Folder> get folders => table<Folder>();
-  EntityTable<Note> get notes => table<Note>();
+  EntityTable<Todo> get todos => table<Todo>();
   Box<String, dynamic> get settings => box<String, dynamic>('settings');
 
   @override
   void configure(Indexes ix) {
-    ix.index<Note>((x) => x.createdAt);
+    ix.index<Todo>((x) => x.done); // makes doneEqualTo(...) available
   }
 
   @override
-  DataXSchemas get schemas => _schemas;
+  DataXSchemas get schemas => _schemas; // written by data_x_generator
 }
 
 Future<void> main() async {
-  final dir = Directory.systemTemp.createTempSync('data_x_example');
-  final db = NotesDatabase(dir.path);
-  await db.open(); // <dir>/notes.dx
+  final dir = Directory.systemTemp.createTempSync('todos');
+  final db = AppDatabase(dir.path);
+  await db.open(); // creates <dir>/todos.dx
 
-  // Everything in a write() commits together, or not at all.
-  await db.write(() async {
-    final work = await db.folders.put(const Folder(name: 'Work'));
-    await db.notes.putAll([
-      Note(folderId: work.id, text: 'Ship 0.1.0', createdAt: DateTime.now()),
-      Note(folderId: work.id, text: 'Write the docs', createdAt: DateTime.now()),
-    ]);
-  });
+  // put returns the stored entity, with its new id.
+  final milk = await db.todos.put(const Todo(title: 'Buy milk'));
+  await db.todos.put(const Todo(title: 'Write code'));
 
-  // An index condition runs in the engine.
-  final lastHour = DateTime.now().subtract(const Duration(hours: 1));
-  final recent = await db.notes.query().createdAtGreaterThan(lastHour).get();
-  print('${recent.length} notes in the last hour');
+  await db.todos.put(milk.copyWith(done: true)); // update
+  final open = await db.todos.query().doneEqualTo(false).get();
+  print('open: ${open.map((t) => t.title)}'); // open: (Write code)
 
-  // Includes load relations in one batch per level.
-  final folders = await db.folders.query().includeNotes().get();
-  for (final folder in folders) {
-    print('${folder.name}: ${folder.notes.map((n) => n.text).join(', ')}');
-  }
+  await db.todos.delete(milk.id);
+  print('left: ${await db.todos.query().count()}'); // left: 1
 
-  // A box is a typed or dynamic key-value map.
+  // A box is a key-value map.
   await db.settings.put('theme', 'dark');
-  print('theme: ${await db.settings.get('theme')}');
+  print('theme: ${await db.settings.get('theme')}'); // theme: dark
 
   await db.close();
   dir.deleteSync(recursive: true);

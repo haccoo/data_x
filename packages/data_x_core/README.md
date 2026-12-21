@@ -36,11 +36,7 @@ identical(cars.first.passengers.first.car, cars.first); // true
 - [Durability](#durability)
 - [Schema changes](#schema-changes)
 - [Maintenance](#maintenance)
-- [Platforms](#platforms)
 - [How it works](#how-it-works)
-- [Example app](#example-app)
-- [Development](#development)
-- [Status](#status)
 - [License](#license)
 - [A confession](#a-confession)
 
@@ -53,10 +49,10 @@ identical(cars.first.passengers.first.car, cars.first); // true
 - **No annotations.** Entities are plain immutable Dart classes. A generator reads your database class and writes codecs, schemas, `copyWith`, typed queries and relation loaders.
 - **Type-safe queries.** The query's type tracks its stage: index condition → filter → sort → terminal. Index conditions run inside the engine.
 - **Relations like Entity Framework.** Includes can be nested, each level loads in one batch, and relations point back at the same objects.
-- **Encryption that covers everything.** Optional AES-256-GCM per page, including keys, indexes and metadata. On Flutter the key is created and stored for you in the Keychain, the Android Keystore, libsecret or DPAPI.
+- **Encryption that covers everything.** Optional AES-256-GCM per page, including keys, indexes and metadata.
 - **Reactive.** You can watch queries, whole boxes or single keys as streams.
 - **Never blocks the UI thread.** Async writes run on an engine-owned writer thread with group commit. Compaction runs on a helper isolate.
-- **Modern packaging.** The engine is a Dart native asset built by a build hook. There is no CocoaPods and no per-platform CMake or Gradle setup for the engine, and Apple platform code ships as a Swift package.
+- **Modern packaging.** The engine is a Dart native asset built by a build hook.
 
 ---
 
@@ -123,25 +119,20 @@ The example app also runs the benchmark on a device: open **Benchmark** on its h
 
 ### Install
 
-> data_x is not on pub.dev yet. Until the first release, depend on this repository. A Rust toolchain (`rustup`, stable) is then needed, because the engine is built from source by the build hook. Published versions ship prebuilt engines.
+Pure Dart (CLI tools, servers, tests):
 
-```yaml
-dependencies:
-  data_x_flutter: ^0.1.0      # Flutter apps (pure Dart: data_x_core)
-
-dev_dependencies:
-  build_runner: ^2.17.2
-  data_x_generator: ^0.1.0
+```bash
+dart pub add data_x_core dev:data_x_generator dev:build_runner
 ```
 
-Requirements: Dart `^3.14.3`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24.
+Requirements: Dart `^3.14.3`. Prebuilt engines ship for macOS, iOS and Android; Linux and Windows follow in a later version. In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead: the same API, plus the app's directories, secure key storage and lifecycle handling.
 
 ### 1. Define entities
 
 Entities are immutable classes that extend `Entity<int>` or `Entity<String>`. Every constructor parameter becomes a stored field of the same name.
 
 ```dart
-import 'package:data_x_flutter/data_x_flutter.dart';
+import 'package:data_x_core/data_x_core.dart';
 
 class const Car({
   super.id = 0,                         // 0 = assign an id on put
@@ -162,7 +153,7 @@ class const Passenger({
 ### 2. Define the database
 
 ```dart
-import 'package:data_x_flutter/data_x_flutter.dart';
+import 'package:data_x_core/data_x_core.dart';
 
 part 'database.x.dart';
 
@@ -220,8 +211,8 @@ dart run build_runner build
 ```
 
 ```dart
-final db = Database();
-await db.open(); // <app support dir>/app.dx
+final db = Database('data');
+await db.open(); // data/app.dx
 
 await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
 ```
@@ -333,9 +324,6 @@ db.notes.watch().listen((_) => ...);                    // any change in the box
 One parameter, `encryption:`, says where the key comes from:
 
 ```dart
-// data_x creates the key and keeps it for you (Flutter)
-this : super(name: 'vault', encryption: .managed);
-
 // your own key, asked for on every open
 this : super(name: 'vault', encryption: .key(() => .raw(myKeyBytes)));
 this : super(name: 'vault', encryption: .key(() async => .passphrase(await askUser())));
@@ -344,13 +332,7 @@ this : super(name: 'vault', encryption: .key(() async => .passphrase(await askUs
 this : super(name: 'app');
 ```
 
-| | Key | Where it lives | Device backups |
-|---|---|---|---|
-| `.managed` | random 256-bit, created on first open | Keychain, Android Keystore, libsecret or DPAPI, never leaves the device | always excluded |
-| `.key(...)` | 32 raw bytes, or a passphrase derived with Argon2id | wherever you keep it; the callback runs on every open | included |
-| none | — | — | included |
-
-`.managed` needs `data_x_flutter`, because pure Dart has nowhere to keep the key. Its files never go into iCloud or Google backups: a file restored on a new phone without its key could not be opened. To keep any other database out of backups, such as a cache you can download again, pass `excludeFromBackup: true`.
+The key is 32 raw bytes, or a passphrase that data_x derives with Argon2id. Keep it wherever you like; the callback runs on every open.
 
 Pages are encrypted with AES-256-GCM, using a fresh nonce for each write and the page id as associated data. The WAL is encrypted too. A wrong key is rejected on open, without touching any data.
 
@@ -388,22 +370,7 @@ dx.stats();                        // pages, free pages, WAL frames, cache
 dx.releaseMemory();                // empty the page and object caches
 ```
 
-With `manageLifecycle: true` (the default in Flutter), data_x checkpoints when the app goes to the background and trims its caches under memory pressure.
-
 ---
-
-## Platforms
-
-| Platform | Engine | Secure key storage | Status |
-|---|---|---|---|
-| iOS 15+ | native asset | Keychain | verified (simulator) |
-| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore | verified (emulator) |
-| macOS 12+ | native asset | Keychain | verified |
-| Linux | native asset | libsecret | engine compiles; app not yet verified |
-| Windows | native asset | DPAPI | engine compiles; app not yet verified |
-| Pure Dart (CLI, server, tests) | native asset | caller passes the key | verified |
-
-Platform code uses Swift Package Manager on iOS and macOS and the current Flutter template defaults on Android.
 
 ## How it works
 
@@ -421,61 +388,6 @@ Dart (Table / Box API) ──FFI──► data_x_ffi (C ABI) ──► Database
 - **Snapshot readers never block the writer.** A background checkpoint thread copies committed pages into the main file without stopping either side.
 - **Batched FFI.** Writes cross the boundary as one packed batch per call, reads in batches too, and records decode straight from native memory.
 - **No async runtime in the engine.** Blocking I/O runs only on threads the engine owns.
-
-## Example app
-
-[`packages/data_x_flutter/example`](https://github.com/hakanberkbalcilar/data_x/blob/main/packages/data_x_flutter/example) is a scenario app. Each screen shows the code it runs:
-
-| Scenario | What it shows |
-|---|---|
-| Relations & includes | nested includes, back-references, Entity Framework style fix-up |
-| Queries | index conditions, filters, sorting, paging, `count()`, with timings |
-| Key-value box | dynamic settings that drive the app's theme live, typed notes |
-| Transactions & watch | transfers that commit all or nothing, 50 concurrent transfers |
-| Maintenance | size on disk, stats, checkpoint, integrity check, compaction |
-| Benchmark | the comparison above, on your device |
-
-```bash
-cd packages/data_x_flutter/example
-flutter run
-```
-
-## Development
-
-```
-native/                     Rust workspace: data_x_engine (pure Rust) + data_x_ffi (C ABI)
-packages/data_x_core/       pure Dart API, bindings, codecs, build hook
-packages/data_x_generator/  code generator (one *.x.dart part per database)
-packages/data_x_flutter/    Flutter glue: directories, key storage, lifecycle (Pigeon)
-tool/release.dart           versions, bindings, prebuilt engines, changelog, checks, tag
-```
-
-```bash
-flutter pub get
-dart run melos run analyze
-dart run melos run test
-(cd native && cargo test && cargo clippy --all-targets -- -D warnings)
-dart run tool/release.dart check     # everything above in one go
-```
-
-[`CLAUDE.md`](https://github.com/hakanberkbalcilar/data_x/blob/main/CLAUDE.md) is the design blueprint: engine rules, the FFI contract, encodings and the API shape.
-
-## Status
-
-data_x is at **0.1.0** and has not been released yet. Done so far:
-
-- the engine (WAL, recovery, checkpoints, snapshot readers, compaction)
-- encryption
-- the Dart API with the generator
-- Flutter integration on iOS, Android and macOS
-- the release tool and the benchmark
-
-Still to come:
-
-- re-keying an encrypted database
-- running the example on Linux and Windows hosts
-
-See [CHANGELOG.md](https://github.com/hakanberkbalcilar/data_x/blob/main/CHANGELOG.md) for what changed in each version.
 
 ## License
 

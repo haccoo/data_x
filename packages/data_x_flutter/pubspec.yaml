@@ -1,6 +1,6 @@
 name: data_x_flutter
 description: "Flutter glue for data_x: re-exports data_x_core and ties databases to the app lifecycle."
-version: 0.1.1
+version: 0.1.3
 homepage: "https://haccoo.dev"
 resolution: workspace
 
@@ -11,7 +11,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  data_x_core: ^0.1.1
+  data_x_core: ^0.1.3
   meta: ^1.19.0 # imported by the Pigeon-generated lib/src/messages.g.dart
 
 dev_dependencies:
