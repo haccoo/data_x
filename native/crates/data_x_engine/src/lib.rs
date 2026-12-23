@@ -1,6 +1,6 @@
 //! data_x storage engine.
 //!
-//! A single-file, page-based document store: byte-key B+Trees for collections and
+//! A single-file, page-based NoSQL store: byte-key B+Trees for collections and
 //! secondary indexes, a write-ahead log for atomic, crash-safe commits, a single
 //! writer with snapshot readers, and optional page encryption.
 //!

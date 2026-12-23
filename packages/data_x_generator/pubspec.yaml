@@ -1,5 +1,5 @@
 name: data_x_generator
-description: "Code generator for data_x: entity codecs, table schemas and type-safe query conditions."
+description: "Code generator for data_x, a NoSQL database for Flutter and Dart: entity codecs, table schemas and type-safe query conditions."
 version: 0.1.3
 homepage: "https://haccoo.dev"
 resolution: workspace

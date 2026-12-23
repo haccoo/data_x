@@ -1,0 +1,511 @@
+{
+  "platform": "macos Version 27.3 (Build 26C62)",
+  "mode": "profile",
+  "records": 10000,
+  "results": [
+    {
+      "metric": "Batch write",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 7.301
+    },
+    {
+      "metric": "Batch write peak",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 4.78125
+    },
+    {
+      "metric": "Database size",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 0.8645401000976562
+    },
+    {
+      "metric": "Open & read",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 9.259
+    },
+    {
+      "metric": "Open peak",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 0.71875
+    },
+    {
+      "metric": "Open and read peak",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 0.984375
+    },
+    {
+      "metric": "Random reads",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 0.424
+    },
+    {
+      "metric": "Get every id",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 1.078
+    },
+    {
+      "metric": "Find by unique email",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": null
+    },
+    {
+      "metric": "Count age ranges",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": null
+    },
+    {
+      "metric": "Update all (one transaction)",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 7.654
+    },
+    {
+      "metric": "Individual writes",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 5.694
+    },
+    {
+      "metric": "Individual writes, issued concurrently",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 4.901
+    },
+    {
+      "metric": "Delete half (one transaction)",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 2.671
+    },
+    {
+      "metric": "Compaction time",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 3.567
+    },
+    {
+      "metric": "Compaction peak memory",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 3.328125
+    },
+    {
+      "metric": "Database size after deleting half + compaction",
+      "unit": "MB",
+      "engine": "Hive CE",
+      "value": 0.46790218353271484
+    },
+    {
+      "metric": "Encrypted batch write",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 16.564
+    },
+    {
+      "metric": "Encrypted open & read",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 15.292
+    },
+    {
+      "metric": "1 MiB batch write",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 51.269
+    },
+    {
+      "metric": "1 MiB reopen",
+      "unit": "ms",
+      "engine": "Hive CE",
+      "value": 41.727
+    },
+    {
+      "metric": "Batch write",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 12.929
+    },
+    {
+      "metric": "Batch write peak",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 11.0
+    },
+    {
+      "metric": "Database size",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 2.5312957763671875
+    },
+    {
+      "metric": "Open & read",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 3.074
+    },
+    {
+      "metric": "Open peak",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 0.046875
+    },
+    {
+      "metric": "Open and read peak",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 6.578125
+    },
+    {
+      "metric": "Random reads",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 0.594
+    },
+    {
+      "metric": "Get every id",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 4.136
+    },
+    {
+      "metric": "Find by unique email",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 1.449
+    },
+    {
+      "metric": "Count age ranges",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 1.466
+    },
+    {
+      "metric": "Update all (one transaction)",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 14.155
+    },
+    {
+      "metric": "Individual writes",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 6.006
+    },
+    {
+      "metric": "Individual writes, issued concurrently",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 6.429
+    },
+    {
+      "metric": "Delete half (one transaction)",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 7.428
+    },
+    {
+      "metric": "Compaction time",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 18.283
+    },
+    {
+      "metric": "Compaction peak memory",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 0.828125
+    },
+    {
+      "metric": "Database size after deleting half + compaction",
+      "unit": "MB",
+      "engine": "data_x Table",
+      "value": 1.1719207763671875
+    },
+    {
+      "metric": "Encrypted batch write",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 12.804
+    },
+    {
+      "metric": "Encrypted open & read",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 3.625
+    },
+    {
+      "metric": "1 MiB batch write",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 39.644
+    },
+    {
+      "metric": "1 MiB reopen",
+      "unit": "ms",
+      "engine": "data_x Table",
+      "value": 12.642
+    },
+    {
+      "metric": "Batch write",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 5.708
+    },
+    {
+      "metric": "Batch write peak",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 7.359375
+    },
+    {
+      "metric": "Database size",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 1.0156707763671875
+    },
+    {
+      "metric": "Open & read",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 3.728
+    },
+    {
+      "metric": "Open peak",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 0.0
+    },
+    {
+      "metric": "Open and read peak",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 0.0
+    },
+    {
+      "metric": "Random reads",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 0.589
+    },
+    {
+      "metric": "Get every id",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 4.878
+    },
+    {
+      "metric": "Find by unique email",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": null
+    },
+    {
+      "metric": "Count age ranges",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": null
+    },
+    {
+      "metric": "Update all (one transaction)",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 7.133
+    },
+    {
+      "metric": "Individual writes",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 3.829
+    },
+    {
+      "metric": "Individual writes, issued concurrently",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 3.655
+    },
+    {
+      "metric": "Delete half (one transaction)",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 1.624
+    },
+    {
+      "metric": "Compaction time",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 14.35
+    },
+    {
+      "metric": "Compaction peak memory",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 0.359375
+    },
+    {
+      "metric": "Database size after deleting half + compaction",
+      "unit": "MB",
+      "engine": "data_x Box",
+      "value": 0.6094207763671875
+    },
+    {
+      "metric": "Encrypted batch write",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 5.717
+    },
+    {
+      "metric": "Encrypted open & read",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 3.313
+    },
+    {
+      "metric": "1 MiB batch write",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 24.835
+    },
+    {
+      "metric": "1 MiB reopen",
+      "unit": "ms",
+      "engine": "data_x Box",
+      "value": 10.699
+    },
+    {
+      "metric": "Batch write",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 17.693
+    },
+    {
+      "metric": "Batch write peak",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": 11.140625
+    },
+    {
+      "metric": "Database size",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": 3.44525146484375
+    },
+    {
+      "metric": "Open & read",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 2.405
+    },
+    {
+      "metric": "Open peak",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": 0.125
+    },
+    {
+      "metric": "Open and read peak",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": 8.984375
+    },
+    {
+      "metric": "Random reads",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 1.515
+    },
+    {
+      "metric": "Get every id",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 9.542
+    },
+    {
+      "metric": "Find by unique email",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 1.955
+    },
+    {
+      "metric": "Count age ranges",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 20.679
+    },
+    {
+      "metric": "Update all (one transaction)",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 20.093
+    },
+    {
+      "metric": "Individual writes",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 819.131
+    },
+    {
+      "metric": "Individual writes, issued concurrently",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 835.883
+    },
+    {
+      "metric": "Delete half (one transaction)",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 25.552
+    },
+    {
+      "metric": "Compaction time",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": null
+    },
+    {
+      "metric": "Compaction peak memory",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": null
+    },
+    {
+      "metric": "Database size after deleting half + compaction",
+      "unit": "MB",
+      "engine": "ObjectBox",
+      "value": null
+    },
+    {
+      "metric": "Encrypted batch write",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": null
+    },
+    {
+      "metric": "Encrypted open & read",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": null
+    },
+    {
+      "metric": "1 MiB batch write",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 104.9
+    },
+    {
+      "metric": "1 MiB reopen",
+      "unit": "ms",
+      "engine": "ObjectBox",
+      "value": 22.301
+    }
+  ]
+}

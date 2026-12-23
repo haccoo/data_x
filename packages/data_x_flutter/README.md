@@ -2,12 +2,12 @@
   <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
 </p>
 
-<p align="center"><strong>A fast, crash-safe document database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
+<p align="center"><strong>A fast, crash-safe NoSQL database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
 
 data_x gives you two ways to store data on one engine:
 
-- **Tables**: typed entities with ids, indexes, relations, type-safe queries and migrations, like a small ORM.
-- **Boxes**: plain key-value maps with `int` or `String` keys and typed or dynamic values, no schema.
+- 🗂️ **Tables**: typed entities with ids, indexes, relations, type-safe queries and migrations, like a small ORM.
+- 📦 **Boxes**: plain key-value maps with `int` or `String` keys and typed or dynamic values, no schema.
 
 When it has to choose, data_x picks **consistency first, then safety, then speed**. Every commit goes through a checksummed write-ahead log, so an app crash never loses committed data, and an OS crash never corrupts the file. The speed comes from making that safe path cheap: batching, group commit and zero-copy reads.
 
@@ -46,15 +46,15 @@ identical(cars.first.passengers.first.car, cars.first); // true
 
 ## Highlights
 
-- **Two models, one engine.** Tables and boxes share one file, one transaction log and one transaction scope.
-- **Crash-safe by design.** All writes go through a write-ahead log (WAL) whose frames carry checksums that chain from one frame to the next. Recovery replays the log up to the last valid commit. Pages carry CRC32 checksums.
-- **No annotations.** Entities are plain immutable Dart classes. A generator reads your database class and writes codecs, schemas, `copyWith`, typed queries and relation loaders.
-- **Type-safe queries.** The query's type tracks its stage: index condition → filter → sort → terminal. Index conditions run inside the engine.
-- **Relations like Entity Framework.** Includes can be nested, each level loads in one batch, and relations point back at the same objects.
-- **Encryption that covers everything.** Optional AES-256-GCM per page, including keys, indexes and metadata. On Flutter the key is created and stored for you in the Keychain, the Android Keystore, libsecret or DPAPI.
-- **Reactive.** You can watch queries, whole boxes or single keys as streams.
-- **Never blocks the UI thread.** Async writes run on an engine-owned writer thread with group commit. Compaction runs on a helper isolate.
-- **Modern packaging.** The engine is a Dart native asset built by a build hook. There is no CocoaPods and no per-platform CMake or Gradle setup for the engine, and Apple platform code ships as a Swift package.
+- 🧩 **Two models, one engine.** Tables and boxes share one file, one transaction log and one transaction scope.
+- 🛡️ **Crash-safe by design.** All writes go through a write-ahead log (WAL) whose frames carry checksums that chain from one frame to the next. Recovery replays the log up to the last valid commit. Pages carry CRC32 checksums.
+- ✨ **No annotations.** Entities are plain immutable Dart classes. A generator reads your database class and writes codecs, schemas, `copyWith`, typed queries and relation loaders.
+- 🎯 **Type-safe queries.** The query's type tracks its stage: index condition → filter → sort → terminal. Index conditions run inside the engine.
+- 🔗 **Relations like Entity Framework.** Includes can be nested, each level loads in one batch, and relations point back at the same objects.
+- 🔐 **Encryption that covers everything.** Optional AES-256-GCM per page, including keys, indexes and metadata. On Flutter the key is created and stored for you in the Keychain, the Android Keystore, libsecret or DPAPI.
+- 📡 **Reactive.** You can watch queries, whole boxes or single keys as streams.
+- ⚡ **Never blocks the UI thread.** Async writes run on an engine-owned writer thread with group commit. Compaction runs on a helper isolate.
+- 🚀 **Modern packaging.** The engine is a Dart native asset built by a build hook. There is no CocoaPods and no per-platform CMake or Gradle setup for the engine, and Apple platform code ships as a Swift package.
 
 ---
 
@@ -62,7 +62,20 @@ identical(cars.first.passengers.first.car, cars.first); // true
 
 data_x is compared with **Hive CE** and **ObjectBox**, two popular local databases for Flutter, on the same workloads. Each engine runs in fresh files, after a warm-up pass that is discarded.
 
-> Apple M4, 16 GB, macOS 27.3, Flutter 3.50.3, **profile mode**. Times are in **ms** and sizes in **MB**; lower is better, and the best value in each row is in bold. `—` means the engine cannot do it.
+> Apple M4, 16 GB, macOS 27.3, Flutter 3.50.3, **profile mode**. Lower is better everywhere.
+
+<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/speed-light.svg" alt="Speed: batch write, open and read, random reads and individual writes for Hive CE, data_x Box, data_x Table and ObjectBox" width="860">
+
+<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/operations-light.svg" alt="Queries and updates: ids in order, unique lookups, range counts, update all, delete half and concurrent writes" width="860">
+
+<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/encryption-light.svg" alt="Encryption, large values and compaction times" width="860">
+
+<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/memory-light.svg" alt="Peak memory growth and file size" width="860">
+
+<details>
+<summary><strong>Exact numbers as tables</strong></summary>
+
+Times are in **ms** and sizes in **MB**; the best value in each row is in bold. `—` means the engine cannot do it.
 
 ### Main metrics
 
@@ -94,6 +107,8 @@ data_x is compared with **Hive CE** and **ObjectBox**, two popular local databas
 | 200 individual writes, issued at once | 4.90 | **3.65** | 6.43 | 835.9 |
 | Delete half (one transaction) | 2.67 | **1.62** | 7.43 | 25.6 |
 | Size after deleting half + compaction (MB) | **0.47** | 0.61 | 1.17 | — |
+
+</details>
 
 ### Reading the numbers
 

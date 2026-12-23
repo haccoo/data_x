@@ -4,10 +4,10 @@ This file is the **source of truth** for how data_x is built. Read it before cha
 
 ## 1. What data_x is
 
-A document database for Flutter/Dart with a Rust storage engine called over FFI. Two programming models sit on one engine:
+A NoSQL database for Flutter/Dart with a Rust storage engine called over FFI. Two programming models sit on one engine (call it "NoSQL database" in docs and UI, never "document database"):
 
 - **Table** (ORM, SQL-like): typed entities with `int` ids, indexes, relations, type-safe queries, migrations.
-- **Box** (pure NoSQL / key-value): `String`/`int` keys → typed or dynamic values, no schema.
+- **Box** (key-value): `String`/`int` keys → typed or dynamic values, no schema.
 
 Priorities, in order of tie-breaking: **consistency → safety → speed**. Never trade crash safety for a benchmark number; make the safe path fast instead (batching, group commit, zero-copy).
 
@@ -20,6 +20,7 @@ data_x/
 ├─ CLAUDE.md                 ← this file
 ├─ README.md / CHANGELOG.md  ← both kept by hand at the root (see §7); packages get copies from the release tool
 ├─ assets/brand/             ← logo: mark.svg, logo-light.svg, logo-dark.svg
+├─ assets/benchmark/         ← results.json (the run the README shows) + the charts drawn from it (light and dark SVG)
 ├─ pubspec.yaml              ← Dart workspace + melos scripts
 ├─ native/                   ← Cargo workspace (Rust)
 │  ├─ crates/data_x_engine/  ← storage engine: pure Rust, no FFI, no global state
@@ -35,6 +36,7 @@ data_x/
 │     ├─ darwin/             ← one Swift package for iOS + macOS (sharedDarwinSource, SPM only)
 │     ├─ android/ linux/ windows/  ← Kotlin / GObject C++ / C++ plugin code
 │     └─ example/            ← scenario app (relations, queries, box, transactions, maintenance, benchmark), widget + benchmark smoke tests, benchmark integration test
+├─ tool/benchmark_charts.dart ← draws assets/benchmark/*.svg from results.json
 └─ tool/release.dart         ← release tool (version, bindings, prebuilt engines, changelog, check, tag)
 ```
 
@@ -84,7 +86,7 @@ Rules:
 - **Which binary:** in a repository checkout (Rust sources at `../../native`) the hook always builds from source, so a stale prebuilt never hides a Rust change. Without sources (the published package) it uses `native/<os>-<arch>[-sim]/<lib>`, which must match both the SHA-256 and the package version in `native/checksums.json` (`{"version": ..., "files": {...}}`), or the build fails. User define `prebuilt: true|false` forces either path.
 - Prebuilt engines are gitignored and shipped by `dart pub publish` (`packages/data_x_core/.pubignore` replaces `.gitignore` there); `checksums.json` is committed. Minimum OS of prebuilts: iOS 15.0, macOS 12.0, Android API 24.
 - **Versions move together:** all pubspecs, the Cargo workspace and `data_x_core/lib/src/version.dart` carry one version; opening a database refuses an engine whose `dx_version()` differs from `dataXVersion`.
-- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `changelog <x.y.z>` (dates the `## Unreleased` section of the root CHANGELOG.md and copies the file into every package), `readme` (writes every package's README.md from the root README.md, per package (see §7 README) and adapted for pub.dev: badge logo instead of `<picture>`, plain bold instead of GitHub math, absolute GitHub links), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
+- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `changelog <x.y.z>` (dates the `## Unreleased` section of the root CHANGELOG.md and copies the file into every package), `readme` (writes every package's README.md from the root README.md, per package (see §7 README) and adapted for pub.dev: badge logo instead of the `<picture>` one, light benchmark charts, plain bold instead of GitHub math, absolute GitHub links), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
 - iOS/macOS: **Swift Package Manager only** for any platform code in `data_x_flutter`. Android: use the defaults of the current Flutter template (compile/target/min SDK via `flutter.*`, AGP, Kotlin, Gradle wrapper).
 - Pigeon (not MethodChannel) for the few platform calls we need: app directories, secure key storage (Keychain/Keystore/libsecret/DPAPI), iOS file protection, backup exclusion. The engine never goes through the plugin: it is a native asset of data_x_core.
 - `data_x_flutter` platform code follows the current `flutter create --template=plugin` output: `darwin/data_x_flutter/Package.swift` (iOS 15 / macOS 12, depends on `FlutterFramework`, no podspec), Android `build.gradle.kts` as the template writes it, CMake on Linux/Windows. System libraries: Linux needs `libsecret-1` (build machines: `libsecret-1-dev`), Windows links `crypt32`/`shell32`/`ole32`.
@@ -154,6 +156,7 @@ The public API shape is the user's design: change it only after asking about tha
 ### README
 - The root `README.md` is the only README to edit; the package READMEs are written from it by `dart run tool/release.dart readme` (also part of `release`). Run it after changing the root README.
 - Per package page: `_readmeSections` in `tool/release.dart` picks the `## ` sections (data_x_generator keeps only generator topics, data_x_core drops Platforms and Example app), Contents is rebuilt from what remains, and core's copy imports `data_x_core`. Inside sections, `<!-- only: core, flutter -->…<!-- /only -->` keeps text only on those pages (GitHub shows it too) and `<!-- add: core` … `-->` adds text only there (GitHub hides it). Never put a marker inside a fenced code block.
+- Benchmark charts: after a new run, `dart run tool/benchmark_charts.dart packages/data_x_flutter/example/build/benchmark/results.json` (never edit the SVGs), and update the tables in the README's fold-out from the same run's `results.md`. Rows are Hive CE, data_x Box, data_x Table, ObjectBox; gold = data_x, green = best, gray = others.
 - Example tabs: data_x_flutter shows `example/README.md` (pub.dev prefers it over `example/lib/main.dart`), data_x_core `example/example.dart`, data_x_generator `example/example.md`. All three use the same short todo example.
 
 ### Changelog

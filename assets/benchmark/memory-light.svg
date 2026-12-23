@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="486" viewBox="0 0 860 486" role="img" aria-labelledby="t d">
+<title id="t">Memory and file size</title>
+<desc id="d">Batch write, peak memory growth: Hive CE 4.78 MB, data_x Box 7.36 MB, data_x Table 11.0 MB, ObjectBox 11.1 MB. Open and read, peak memory growth: Hive CE 0.98 MB, data_x Box 0.00 MB, data_x Table 6.58 MB, ObjectBox 8.98 MB. Open, peak memory growth: Hive CE 0.72 MB, data_x Box 0.00 MB, data_x Table 0.05 MB, ObjectBox 0.13 MB. Compaction, peak memory growth: Hive CE 3.33 MB, data_x Box 0.36 MB, data_x Table 0.83 MB, ObjectBox not supported. Database size: Hive CE 0.86 MB, data_x Box 1.02 MB, data_x Table 2.53 MB, ObjectBox 3.45 MB. Size after deleting half + compaction: Hive CE 0.47 MB, data_x Box 0.61 MB, data_x Table 1.17 MB, ObjectBox not supported.</desc>
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #14171F; }
+.h { font-size: 17px; font-weight: 700; }
+.p { font-size: 13px; font-weight: 600; }
+.own { font-weight: 600; }
+.muted, .note { fill: #5B6474; }
+.note { font-size: 11px; }
+.v { font-variant-numeric: tabular-nums; }
+.best { font-weight: 700; fill: #157A3C; }
+</style>
+<rect x="0.5" y="0.5" width="859" height="485" rx="12" fill="#FFFFFF" stroke="#DDE1E8"/>
+<text x="28.0" y="38" class="h">Memory and file size</text>
+<text x="28.0" y="58" class="muted">10,000 objects · size in MB · lower is better</text>
+<text x="792" y="38" class="muted">Others</text>
+<rect x="776" y="28.5" width="10" height="10" rx="2.5" fill="#98A1B2"/>
+<text x="718" y="38" class="muted">data_x</text>
+<rect x="702" y="28.5" width="10" height="10" rx="2.5" fill="#B98A2E"/>
+<text x="658" y="38" class="muted">Best</text>
+<rect x="642" y="28.5" width="10" height="10" rx="2.5" fill="#157A3C"/>
+<text x="28" y="96" class="p">Batch write, peak memory growth</text>
+<text x="28" y="124.5" class="muted">Hive CE</text>
+<rect x="120" y="114.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="114.5" width="88.41" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="124.5" class="v best">4.78 MB</text>
+<text x="28" y="145.5" class="own">data_x Box</text>
+<rect x="120" y="135.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="135.5" width="136.08" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="145.5" class="v">7.36 MB</text>
+<text x="28" y="166.5" class="own">data_x Table</text>
+<rect x="120" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="156.5" width="203.4" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="166.5" class="v">11.0 MB</text>
+<text x="28" y="187.5" class="muted">ObjectBox</text>
+<rect x="120" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="177.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="187.5" class="v">11.1 MB</text>
+<text x="450" y="96" class="p">Open and read, peak memory growth</text>
+<text x="450" y="124.5" class="muted">Hive CE</text>
+<rect x="542" y="114.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="114.5" width="22.57" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="124.5" class="v">0.98 MB</text>
+<text x="450" y="145.5" class="own">data_x Box</text>
+<rect x="542" y="135.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="135.5" width="2" height="12" rx="1" fill="#157A3C"/>
+<text x="758" y="145.5" class="v best">0.00 MB</text>
+<text x="450" y="166.5" class="own">data_x Table</text>
+<rect x="542" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="156.5" width="150.83" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="166.5" class="v">6.58 MB</text>
+<text x="450" y="187.5" class="muted">ObjectBox</text>
+<rect x="542" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="177.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="187.5" class="v">8.98 MB</text>
+<text x="28" y="230" class="p">Open, peak memory growth</text>
+<text x="28" y="258.5" class="muted">Hive CE</text>
+<rect x="120" y="248.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="248.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="258.5" class="v">0.72 MB</text>
+<text x="28" y="279.5" class="own">data_x Box</text>
+<rect x="120" y="269.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="269.5" width="2" height="12" rx="1" fill="#157A3C"/>
+<text x="336" y="279.5" class="v best">0.00 MB</text>
+<text x="28" y="300.5" class="own">data_x Table</text>
+<rect x="120" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="290.5" width="13.43" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="300.5" class="v">0.05 MB</text>
+<text x="28" y="321.5" class="muted">ObjectBox</text>
+<rect x="120" y="311.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="311.5" width="35.83" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="321.5" class="v">0.13 MB</text>
+<text x="450" y="230" class="p">Compaction, peak memory growth</text>
+<text x="450" y="258.5" class="muted">Hive CE</text>
+<rect x="542" y="248.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="248.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="258.5" class="v">3.33 MB</text>
+<text x="450" y="279.5" class="own">data_x Box</text>
+<rect x="542" y="269.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="269.5" width="22.24" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="279.5" class="v best">0.36 MB</text>
+<text x="450" y="300.5" class="own">data_x Table</text>
+<rect x="542" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="290.5" width="51.26" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="300.5" class="v">0.83 MB</text>
+<text x="450" y="321.5" class="muted">ObjectBox</text>
+<text x="542" y="321.5" class="note">not supported</text>
+<text x="28" y="364" class="p">Database size</text>
+<text x="28" y="392.5" class="muted">Hive CE</text>
+<rect x="120" y="382.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="382.5" width="51.69" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="392.5" class="v best">0.86 MB</text>
+<text x="28" y="413.5" class="own">data_x Box</text>
+<rect x="120" y="403.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="403.5" width="60.73" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="413.5" class="v">1.02 MB</text>
+<text x="28" y="434.5" class="own">data_x Table</text>
+<rect x="120" y="424.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="424.5" width="151.35" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="434.5" class="v">2.53 MB</text>
+<text x="28" y="455.5" class="muted">ObjectBox</text>
+<rect x="120" y="445.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="445.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="455.5" class="v">3.45 MB</text>
+<text x="450" y="364" class="p">Size after deleting half + compaction</text>
+<text x="450" y="392.5" class="muted">Hive CE</text>
+<rect x="542" y="382.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="382.5" width="82.25" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="392.5" class="v best">0.47 MB</text>
+<text x="450" y="413.5" class="own">data_x Box</text>
+<rect x="542" y="403.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="403.5" width="107.12" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="413.5" class="v">0.61 MB</text>
+<text x="450" y="434.5" class="own">data_x Table</text>
+<rect x="542" y="424.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="424.5" width="206" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="434.5" class="v">1.17 MB</text>
+<text x="450" y="455.5" class="muted">ObjectBox</text>
+<text x="542" y="455.5" class="note">not supported</text>
+</svg>

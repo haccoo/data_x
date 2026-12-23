@@ -1,4 +1,4 @@
-/// data_x: a document database for Dart and Flutter on a Rust storage engine.
+/// data_x: a NoSQL database for Dart and Flutter on a Rust storage engine.
 ///
 /// ```dart
 /// class const User({super.id = 0, required final String email, final int? age}) extends Entity<int>;

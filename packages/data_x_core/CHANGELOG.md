@@ -6,6 +6,13 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## Unreleased
+
+### Tooling and docs
+- The README shows the benchmark results as charts; the exact numbers are in a fold-out below them.
+- The README's feature list has icons.
+- data_x now calls itself a NoSQL database everywhere.
+
 ## 0.1.3 - 2026-12-21
 
 ### Tooling and docs

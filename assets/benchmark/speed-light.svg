@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="370" viewBox="0 0 860 370" role="img" aria-labelledby="t d">
+<title id="t">Speed</title>
+<desc id="d">Batch write (10,000): Hive CE 7.30 ms, data_x Box 5.71 ms, data_x Table 12.9 ms, ObjectBox 17.7 ms. Open and read (10,000): Hive CE 9.26 ms, data_x Box 3.73 ms, data_x Table 3.07 ms, ObjectBox 2.40 ms. Random reads (1,000): Hive CE 0.42 ms, data_x Box 0.59 ms, data_x Table 0.59 ms, ObjectBox 1.51 ms. Individual writes (200): Hive CE 5.69 ms, data_x Box 3.83 ms, data_x Table 6.01 ms, ObjectBox 819.1 ms.</desc>
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #14171F; }
+.h { font-size: 17px; font-weight: 700; }
+.p { font-size: 13px; font-weight: 600; }
+.own { font-weight: 600; }
+.muted, .note { fill: #5B6474; }
+.note { font-size: 11px; }
+.v { font-variant-numeric: tabular-nums; }
+.best { font-weight: 700; fill: #157A3C; }
+</style>
+<rect x="0.5" y="0.5" width="859" height="369" rx="12" fill="#FFFFFF" stroke="#DDE1E8"/>
+<text x="28.0" y="38" class="h">Speed</text>
+<text x="28.0" y="58" class="muted">10,000 objects · time in ms · lower is better</text>
+<text x="792" y="38" class="muted">Others</text>
+<rect x="776" y="28.5" width="10" height="10" rx="2.5" fill="#98A1B2"/>
+<text x="718" y="38" class="muted">data_x</text>
+<rect x="702" y="28.5" width="10" height="10" rx="2.5" fill="#B98A2E"/>
+<text x="658" y="38" class="muted">Best</text>
+<rect x="642" y="28.5" width="10" height="10" rx="2.5" fill="#157A3C"/>
+<text x="28" y="96" class="p">Batch write (10,000)</text>
+<text x="28" y="124.5" class="muted">Hive CE</text>
+<rect x="120" y="114.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="114.5" width="85.01" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="124.5" class="v">7.30 ms</text>
+<text x="28" y="145.5" class="own">data_x Box</text>
+<rect x="120" y="135.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="135.5" width="66.46" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="145.5" class="v best">5.71 ms</text>
+<text x="28" y="166.5" class="own">data_x Table</text>
+<rect x="120" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="156.5" width="150.53" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="166.5" class="v">12.9 ms</text>
+<text x="28" y="187.5" class="muted">ObjectBox</text>
+<rect x="120" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="177.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="187.5" class="v">17.7 ms</text>
+<text x="450" y="96" class="p">Open and read (10,000)</text>
+<text x="450" y="124.5" class="muted">Hive CE</text>
+<rect x="542" y="114.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="114.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="124.5" class="v">9.26 ms</text>
+<text x="450" y="145.5" class="own">data_x Box</text>
+<rect x="542" y="135.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="135.5" width="82.94" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="145.5" class="v">3.73 ms</text>
+<text x="450" y="166.5" class="own">data_x Table</text>
+<rect x="542" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="156.5" width="68.39" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="166.5" class="v">3.07 ms</text>
+<text x="450" y="187.5" class="muted">ObjectBox</text>
+<rect x="542" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="177.5" width="53.51" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="187.5" class="v best">2.40 ms</text>
+<text x="28" y="230" class="p">Random reads (1,000)</text>
+<text x="28" y="258.5" class="muted">Hive CE</text>
+<rect x="120" y="248.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="248.5" width="57.65" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="258.5" class="v best">0.42 ms</text>
+<text x="28" y="279.5" class="own">data_x Box</text>
+<rect x="120" y="269.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="269.5" width="80.09" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="279.5" class="v">0.59 ms</text>
+<text x="28" y="300.5" class="own">data_x Table</text>
+<rect x="120" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="290.5" width="80.77" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="300.5" class="v">0.59 ms</text>
+<text x="28" y="321.5" class="muted">ObjectBox</text>
+<rect x="120" y="311.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="120" y="311.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="321.5" class="v">1.51 ms</text>
+<text x="450" y="230" class="p">Individual writes (200)</text>
+<text x="450" y="258.5" class="muted">Hive CE</text>
+<rect x="542" y="248.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="248.5" width="78.12" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="258.5" class="v">5.69 ms</text>
+<text x="450" y="279.5" class="own">data_x Box</text>
+<rect x="542" y="269.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="269.5" width="52.53" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="279.5" class="v best">3.83 ms</text>
+<text x="450" y="300.5" class="own">data_x Table</text>
+<rect x="542" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="290.5" width="82.4" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="300.5" class="v">6.01 ms</text>
+<text x="450" y="321.5" class="muted">ObjectBox</text>
+<rect x="542" y="311.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
+<rect x="542" y="311.5" width="206" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="321.5" class="v">819.1 ms</text>
+<text x="28.0" y="352" class="note">Bar cut short to keep the others readable: ObjectBox in “Individual writes (200)”. The label shows the exact value.</text>
+</svg>

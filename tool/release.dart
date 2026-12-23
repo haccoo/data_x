@@ -201,6 +201,7 @@ const _readmeSections = <String, ({Set<String>? keep, Set<String> drop})>{
 /// - `package:data_x_flutter/data_x_flutter.dart` imports become data_x_core's
 ///   on the core page,
 /// - the light/dark `<picture>` logo becomes the badge mark (readable on both),
+///   every other `<picture>` (the benchmark charts) its light `<img>`,
 /// - best values (`$\color{green}{\text{𝟱.𝟳𝟭}}…$`) become plain bold `**5.71**`,
 /// - relative links and image sources point at the GitHub repository.
 void readme() {
@@ -250,6 +251,7 @@ String _readmeFor(String pkg, String source) {
     RegExp(r'<picture>.*?</picture>', dotAll: true),
     (_) => '<img src="$_raw/assets/brand/mark.svg" alt="data_x" width="120">',
   );
+  text = text.replaceAllMapped(RegExp(r'<picture>.*?(<img [^>]*>).*?</picture>', dotAll: true), (m) => m[1]!);
   text = text.replaceAllMapped(
     RegExp(r'\$\\color\{green\}\{\\text\{([^}]*)\}\}(?:\\Rule\{[^}]*\}\{[^}]*\}\{[^}]*\})?\$'),
     (m) => '**${String.fromCharCodes(m[1]!.runes.map((r) => r >= 0x1D7EC && r <= 0x1D7F5 ? r - 0x1D7EC + 0x30 : r))}**',

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="486" viewBox="0 0 860 486" role="img" aria-labelledby="t d">
+<title id="t">Encryption, large values and compaction</title>
+<desc id="d">Encrypted batch write (10,000): Hive CE 16.6 ms, data_x Box 5.72 ms, data_x Table 12.8 ms, ObjectBox not supported. Encrypted open and read (10,000): Hive CE 15.3 ms, data_x Box 3.31 ms, data_x Table 3.63 ms, ObjectBox not supported. Batch write (32 × 1 MiB): Hive CE 51.3 ms, data_x Box 24.8 ms, data_x Table 39.6 ms, ObjectBox 104.9 ms. Reopen and read (32 × 1 MiB): Hive CE 41.7 ms, data_x Box 10.7 ms, data_x Table 12.6 ms, ObjectBox 22.3 ms. Compaction after deleting half: Hive CE 3.57 ms, data_x Box 14.3 ms, data_x Table 18.3 ms, ObjectBox not supported.</desc>
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #F2F0EA; }
+.h { font-size: 17px; font-weight: 700; }
+.p { font-size: 13px; font-weight: 600; }
+.own { font-weight: 600; }
+.muted, .note { fill: #A0A8B7; }
+.note { font-size: 11px; }
+.v { font-variant-numeric: tabular-nums; }
+.best { font-weight: 700; fill: #4CC27C; }
+</style>
+<rect x="0.5" y="0.5" width="859" height="485" rx="12" fill="#0F1218" stroke="#2A303C"/>
+<text x="28.0" y="38" class="h">Encryption, large values and compaction</text>
+<text x="28.0" y="58" class="muted">Time in ms · lower is better</text>
+<text x="792" y="38" class="muted">Others</text>
+<rect x="776" y="28.5" width="10" height="10" rx="2.5" fill="#667085"/>
+<text x="718" y="38" class="muted">data_x</text>
+<rect x="702" y="28.5" width="10" height="10" rx="2.5" fill="#C2913A"/>
+<text x="658" y="38" class="muted">Best</text>
+<rect x="642" y="28.5" width="10" height="10" rx="2.5" fill="#12843F"/>
+<text x="28" y="96" class="p">Encrypted batch write (10,000)</text>
+<text x="28" y="124.5" class="muted">Hive CE</text>
+<rect x="120" y="114.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="114.5" width="206" height="12" rx="4" fill="#667085"/>
+<text x="336" y="124.5" class="v">16.6 ms</text>
+<text x="28" y="145.5" class="own">data_x Box</text>
+<rect x="120" y="135.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="135.5" width="71.1" height="12" rx="4" fill="#12843F"/>
+<text x="336" y="145.5" class="v best">5.72 ms</text>
+<text x="28" y="166.5" class="own">data_x Table</text>
+<rect x="120" y="156.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="156.5" width="159.24" height="12" rx="4" fill="#C2913A"/>
+<text x="336" y="166.5" class="v">12.8 ms</text>
+<text x="28" y="187.5" class="muted">ObjectBox</text>
+<text x="120" y="187.5" class="note">not supported</text>
+<text x="450" y="96" class="p">Encrypted open and read (10,000)</text>
+<text x="450" y="124.5" class="muted">Hive CE</text>
+<rect x="542" y="114.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="114.5" width="206" height="12" rx="4" fill="#667085"/>
+<text x="758" y="124.5" class="v">15.3 ms</text>
+<text x="450" y="145.5" class="own">data_x Box</text>
+<rect x="542" y="135.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="135.5" width="44.63" height="12" rx="4" fill="#12843F"/>
+<text x="758" y="145.5" class="v best">3.31 ms</text>
+<text x="450" y="166.5" class="own">data_x Table</text>
+<rect x="542" y="156.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="156.5" width="48.83" height="12" rx="4" fill="#C2913A"/>
+<text x="758" y="166.5" class="v">3.63 ms</text>
+<text x="450" y="187.5" class="muted">ObjectBox</text>
+<text x="542" y="187.5" class="note">not supported</text>
+<text x="28" y="230" class="p">Batch write (32 × 1 MiB)</text>
+<text x="28" y="258.5" class="muted">Hive CE</text>
+<rect x="120" y="248.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="248.5" width="100.68" height="12" rx="4" fill="#667085"/>
+<text x="336" y="258.5" class="v">51.3 ms</text>
+<text x="28" y="279.5" class="own">data_x Box</text>
+<rect x="120" y="269.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="269.5" width="48.77" height="12" rx="4" fill="#12843F"/>
+<text x="336" y="279.5" class="v best">24.8 ms</text>
+<text x="28" y="300.5" class="own">data_x Table</text>
+<rect x="120" y="290.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="290.5" width="77.85" height="12" rx="4" fill="#C2913A"/>
+<text x="336" y="300.5" class="v">39.6 ms</text>
+<text x="28" y="321.5" class="muted">ObjectBox</text>
+<rect x="120" y="311.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="311.5" width="206" height="12" rx="4" fill="#667085"/>
+<text x="336" y="321.5" class="v">104.9 ms</text>
+<text x="450" y="230" class="p">Reopen and read (32 × 1 MiB)</text>
+<text x="450" y="258.5" class="muted">Hive CE</text>
+<rect x="542" y="248.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="248.5" width="206" height="12" rx="4" fill="#667085"/>
+<text x="758" y="258.5" class="v">41.7 ms</text>
+<text x="450" y="279.5" class="own">data_x Box</text>
+<rect x="542" y="269.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="269.5" width="52.82" height="12" rx="4" fill="#12843F"/>
+<text x="758" y="279.5" class="v best">10.7 ms</text>
+<text x="450" y="300.5" class="own">data_x Table</text>
+<rect x="542" y="290.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="290.5" width="62.41" height="12" rx="4" fill="#C2913A"/>
+<text x="758" y="300.5" class="v">12.6 ms</text>
+<text x="450" y="321.5" class="muted">ObjectBox</text>
+<rect x="542" y="311.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="542" y="311.5" width="110.1" height="12" rx="4" fill="#667085"/>
+<text x="758" y="321.5" class="v">22.3 ms</text>
+<text x="28" y="364" class="p">Compaction after deleting half</text>
+<text x="28" y="392.5" class="muted">Hive CE</text>
+<rect x="120" y="382.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="382.5" width="40.19" height="12" rx="4" fill="#12843F"/>
+<text x="336" y="392.5" class="v best">3.57 ms</text>
+<text x="28" y="413.5" class="own">data_x Box</text>
+<rect x="120" y="403.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="403.5" width="161.69" height="12" rx="4" fill="#C2913A"/>
+<text x="336" y="413.5" class="v">14.3 ms</text>
+<text x="28" y="434.5" class="own">data_x Table</text>
+<rect x="120" y="424.5" width="206" height="12" rx="4" fill="#1B202A"/>
+<rect x="120" y="424.5" width="206" height="12" rx="4" fill="#C2913A"/>
+<text x="336" y="434.5" class="v">18.3 ms</text>
+<text x="28" y="455.5" class="muted">ObjectBox</text>
+<text x="120" y="455.5" class="note">not supported</text>
+</svg>

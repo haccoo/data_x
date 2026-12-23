@@ -102,7 +102,7 @@ class const HomePage({super.key, required final Database db}) extends StatelessW
         padding: const .fromLTRB(16, 8, 16, 24),
         children: [
           Text(
-            'A document database for Flutter with a Rust engine. Pick a scenario: each one shows the code it runs.',
+            'A NoSQL database for Flutter with a Rust engine. Pick a scenario: each one shows the code it runs.',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
