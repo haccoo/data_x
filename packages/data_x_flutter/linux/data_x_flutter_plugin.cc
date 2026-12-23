@@ -21,7 +21,7 @@ G_DEFINE_TYPE(DataXFlutterPlugin, data_x_flutter_plugin, g_object_get_type())
 // Keys are stored base64-encoded, one item per (app, alias).
 static const SecretSchema* key_schema() {
   static const SecretSchema schema = {
-      "dev.datax.Key",
+      "dev.haccoo.datax.Key",
       SECRET_SCHEMA_NONE,
       {
           {"app", SECRET_SCHEMA_ATTRIBUTE_STRING},

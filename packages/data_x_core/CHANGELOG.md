@@ -6,7 +6,10 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.1.4 - 2026-12-23
+
+### Flutter
+- Stored encryption keys now use names under `dev.haccoo.datax` in the Android Keystore, the Apple Keychain and libsecret. Databases encrypted by earlier versions on Android, iOS and macOS still open.
 
 ### Tooling and docs
 - The README shows the benchmark results as charts; the exact numbers are in a fold-out below them.

@@ -42,17 +42,19 @@ public class DataXFlutterPlugin: NSObject, FlutterPlugin, DataXHostApi {
 
   // MARK: Keychain
 
-  private static let service = "dev.datax.keys"
+  private static let service = "dev.haccoo.datax.keys"
+  /// Service name up to 0.1.3. Never remove: its keys open existing databases.
+  private static let legacyService = "dev.datax.keys"
   #if os(macOS)
     /// The data protection keychain needs a signed app with a team; ad-hoc
     /// debug builds fall back to the login keychain.
     private static var useDataProtectionKeychain = true
   #endif
 
-  private func query(_ alias: String) -> [String: Any] {
+  private func query(_ alias: String, _ service: String) -> [String: Any] {
     var q: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: Self.service,
+      kSecAttrService as String: service,
       kSecAttrAccount as String: alias,
     ]
     #if os(macOS)
@@ -82,9 +84,13 @@ public class DataXFlutterPlugin: NSObject, FlutterPlugin, DataXHostApi {
   }
 
   func readKey(alias: String) throws -> FlutterStandardTypedData? {
+    try readKey(alias, Self.service) ?? readKey(alias, Self.legacyService)
+  }
+
+  private func readKey(_ alias: String, _ service: String) throws -> FlutterStandardTypedData? {
     var result: AnyObject?
     let status = keychain {
-      var q = query(alias)
+      var q = query(alias, service)
       q[kSecReturnData as String] = true
       q[kSecMatchLimit as String] = kSecMatchLimitOne
       return SecItemCopyMatching(q as CFDictionary, &result)
@@ -103,7 +109,7 @@ public class DataXFlutterPlugin: NSObject, FlutterPlugin, DataXHostApi {
   func writeKey(alias: String, key: FlutterStandardTypedData) throws {
     try deleteKey(alias: alias)
     let status = keychain {
-      var q = query(alias)
+      var q = query(alias, Self.service)
       q[kSecValueData as String] = key.data
       // Readable in the background after the first unlock; never migrated to
       // another device (databases using it live in the no-backup directory).
@@ -114,9 +120,11 @@ public class DataXFlutterPlugin: NSObject, FlutterPlugin, DataXHostApi {
   }
 
   func deleteKey(alias: String) throws {
-    let status = keychain { SecItemDelete(query(alias) as CFDictionary) }
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw failure(status, "deleting key \(alias)")
+    for service in [Self.service, Self.legacyService] {
+      let status = keychain { SecItemDelete(query(alias, service) as CFDictionary) }
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw failure(status, "deleting key \(alias)")
+      }
     }
   }
 

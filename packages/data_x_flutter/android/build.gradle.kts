@@ -1,4 +1,4 @@
-group = "dev.datax.data_x_flutter"
+group = "dev.haccoo.datax"
 version = "1.0-SNAPSHOT"
 
 buildscript {
@@ -26,7 +26,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.datax.data_x_flutter"
+    namespace = "dev.haccoo.datax"
 
     compileSdk = 36
 

@@ -1,4 +1,4 @@
-package dev.datax.data_x_flutter
+package dev.haccoo.datax
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -51,7 +51,11 @@ class DataXFlutterPlugin :
 
     private fun masterKey(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(MASTER_ALIAS, null) as? SecretKey)?.let { return it }
+        // An app that stored keys before 0.1.4 keeps its old master key: the
+        // stored keys are wrapped with it.
+        for (alias in listOf(LEGACY_MASTER_ALIAS, MASTER_ALIAS)) {
+            (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec
@@ -116,7 +120,10 @@ class DataXFlutterPlugin :
 
     private companion object {
         const val KEYSTORE = "AndroidKeyStore"
-        const val MASTER_ALIAS = "dev.datax.master"
+        const val MASTER_ALIAS = "dev.haccoo.datax.master"
+
+        /** Name of the master key up to 0.1.3. Never remove: it opens existing databases. */
+        const val LEGACY_MASTER_ALIAS = "dev.datax.master"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
         const val TAG_BITS = 128
