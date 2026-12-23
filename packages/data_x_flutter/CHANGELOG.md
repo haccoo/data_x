@@ -6,7 +6,7 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.2.0 - 2026-12-23
 
 ### Engine
 - A write-ahead log written by another engine version is refused with an error instead of being discarded silently.
