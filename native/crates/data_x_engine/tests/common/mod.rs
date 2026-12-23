@@ -79,3 +79,29 @@ pub fn wal_of(path: &Path) -> PathBuf {
 pub fn id(n: u64) -> [u8; 8] {
     n.to_be_bytes()
 }
+
+const CRASHED: i32 = 77;
+
+/// Runs `work` on a new database in a child process that dies right after it, with
+/// the database still open (no checkpoint, no clean close), and returns the
+/// directory it leaves behind. The child is this test binary running only `test`,
+/// the calling test, which must call `crash` first and once.
+pub fn crash(test: &str, work: impl FnOnce(&Path) -> Database) -> TempDir {
+    if let Some(path) = std::env::var_os("DX_CRASH_DB") {
+        let _open = work(Path::new(&path));
+        std::process::exit(CRASHED); // runs no destructors
+    }
+    let dir = TempDir::new("crash");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture"])
+        .env("DX_CRASH_DB", dir.db())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(CRASHED),
+        "{test} did not crash as planned: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    dir
+}

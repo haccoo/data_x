@@ -40,7 +40,7 @@ jobs:
         working-directory: native
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: native
-      - run: cargo test --locked --release
+      - run: cargo test --locked --release --no-fail-fast
         working-directory: native
 
   flutter:

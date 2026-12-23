@@ -135,18 +135,16 @@ fn tampering_is_detected() {
 
 #[test]
 fn encrypted_crash_recovery() {
-    let dir = TempDir::new("enc-crash");
     let key = [3u8; 32];
-    let mut o = with_key(EncryptionKey::Raw(key));
-    o.checkpoint_frames = u64::MAX;
-    let db = Database::open(dir.db(), o).unwrap();
-    fill(&db);
-    let copy = dir.path("copy.dx");
-    fs::copy(dir.db(), &copy).unwrap();
-    fs::copy(wal_of(&dir.db()), wal_of(&copy)).unwrap();
-    let db2 = Database::open(&copy, with_key(EncryptionKey::Raw(key))).unwrap();
-    assert_eq!(db2.begin_read().unwrap().count("secrets").unwrap(), 500);
-    drop(db);
+    let dir = crash("encrypted_crash_recovery", |path| {
+        let mut o = with_key(EncryptionKey::Raw(key));
+        o.checkpoint_frames = u64::MAX;
+        let db = Database::open(path, o).unwrap();
+        fill(&db);
+        db
+    });
+    let db = Database::open(dir.db(), with_key(EncryptionKey::Raw(key))).unwrap();
+    assert_eq!(db.begin_read().unwrap().count("secrets").unwrap(), 500);
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {

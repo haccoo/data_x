@@ -1,12 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Crash and corruption behaviour. A "crash" is simulated by copying the database
-//! and WAL files while the database is open (no checkpoint, no clean close), then
-//! opening the copies — optionally with a torn WAL tail.
+//! Crash and corruption behaviour. A crash is a child process that dies with the
+//! database open (see `common::crash`); its files are then opened here, optionally
+//! as copies with a torn WAL tail.
 
 mod common;
 
 use std::fs;
+use std::path::Path;
 
 use common::*;
 use data_x_engine::{CollectionKind, Database, Durability, DxError, Options, ReadOps};
@@ -30,35 +31,42 @@ fn snapshot_files(dir: &TempDir, tag: &str) -> std::path::PathBuf {
     copy
 }
 
-#[test]
-fn committed_transactions_survive_a_crash() {
-    for (tag, durability) in [("normal", Durability::Normal), ("full", Durability::Full)] {
-        let dir = TempDir::new(&format!("crash_{tag}"));
-        let db = open_with(&dir.db(), |o| {
-            o.checkpoint_frames = u64::MAX;
-            o.durability = durability;
-        });
-        let mut w = db.begin_write().unwrap();
-        w.create_collection("c", CollectionKind::Table).unwrap();
-        w.commit().unwrap();
-        write_txns(&db, 0, 20);
+/// A database with table `c` and `txns` transactions in the WAL only.
+fn filled(path: &Path, durability: Durability, txns: u64) -> Database {
+    let db = open_with(path, |o| {
+        o.checkpoint_frames = u64::MAX;
+        o.durability = durability;
+    });
+    let mut w = db.begin_write().unwrap();
+    w.create_collection("c", CollectionKind::Table).unwrap();
+    w.commit().unwrap();
+    write_txns(&db, 0, txns);
+    db
+}
 
-        let copy = snapshot_files(&dir, "crashed");
-        let recovered = open(&copy);
-        let r = recovered.begin_read().unwrap();
-        assert_eq!(r.count("c").unwrap(), 200, "{tag}");
-        drop(db);
-    }
+#[test]
+fn normal_durability_survives_an_app_crash() {
+    let dir = crash("normal_durability_survives_an_app_crash", |path| {
+        filled(path, Durability::Normal, 20)
+    });
+    let db = open(&dir.db());
+    assert_eq!(db.begin_read().unwrap().count("c").unwrap(), 200);
+}
+
+#[test]
+fn full_durability_survives_an_app_crash() {
+    let dir = crash("full_durability_survives_an_app_crash", |path| {
+        filled(path, Durability::Full, 20)
+    });
+    let db = open(&dir.db());
+    assert_eq!(db.begin_read().unwrap().count("c").unwrap(), 200);
 }
 
 #[test]
 fn torn_wal_tail_keeps_a_transaction_prefix() {
-    let dir = TempDir::new("torn");
-    let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);
-    let mut w = db.begin_write().unwrap();
-    w.create_collection("c", CollectionKind::Table).unwrap();
-    w.commit().unwrap();
-    write_txns(&db, 0, 30);
+    let dir = crash("torn_wal_tail_keeps_a_transaction_prefix", |path| {
+        filled(path, Options::default().durability, 30)
+    });
 
     let wal_len = fs::metadata(wal_of(&dir.db())).unwrap().len();
     let mut rng = Rng::new(7);
@@ -101,41 +109,22 @@ fn torn_wal_tail_keeps_a_transaction_prefix() {
         w.put("c", &id(10_000), b"after", &[]).unwrap();
         w.commit().unwrap();
     }
-    drop(db);
 }
 
 #[test]
 fn checkpoint_then_crash_and_wal_reuse() {
-    let dir = TempDir::new("ckpt");
-    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 40);
-    let mut w = db.begin_write().unwrap();
-    w.create_collection("c", CollectionKind::Table).unwrap();
-    w.commit().unwrap();
-    write_txns(&db, 0, 100); // several automatic checkpoints, WAL reused in between
-    assert!(db.checkpoint(true).unwrap());
-    write_txns(&db, 100, 3); // a few frames in the new generation
-
-    let copy = snapshot_files(&dir, "after-ckpt");
-    let r = open(&copy).begin_read().unwrap().count("c").unwrap();
-    assert_eq!(r, 1030);
-    drop(db);
-}
-
-#[test]
-fn normal_durability_survives_app_crash() {
-    let dir = TempDir::new("normal");
-    let db = open_with(&dir.db(), |o| {
-        o.durability = Durability::Normal;
-        o.checkpoint_frames = u64::MAX;
+    let dir = crash("checkpoint_then_crash_and_wal_reuse", |path| {
+        let db = open_with(path, |o| o.checkpoint_frames = 40);
+        let mut w = db.begin_write().unwrap();
+        w.create_collection("c", CollectionKind::Table).unwrap();
+        w.commit().unwrap();
+        write_txns(&db, 0, 100); // several automatic checkpoints, WAL reused in between
+        assert!(db.checkpoint(true).unwrap());
+        write_txns(&db, 100, 3); // a few frames in the new generation
+        db
     });
-    let mut w = db.begin_write().unwrap();
-    w.create_collection("c", CollectionKind::Table).unwrap();
-    w.commit().unwrap();
-    write_txns(&db, 0, 10);
-    // An app crash leaves the OS page cache intact: copying the files models that.
-    let copy = snapshot_files(&dir, "normal");
-    assert_eq!(open(&copy).begin_read().unwrap().count("c").unwrap(), 100);
-    drop(db);
+    let r = open(&dir.db()).begin_read().unwrap().count("c").unwrap();
+    assert_eq!(r, 1030);
 }
 
 #[test]

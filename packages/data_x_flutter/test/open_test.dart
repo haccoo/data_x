@@ -72,7 +72,7 @@ void main() {
     await db.close();
     expect(File('${root.path}/support/plain.dx').existsSync(), isTrue);
     expect(host.keys, isEmpty);
-    expect(host.protected, contains('${root.path}/support/plain.dx'));
+    expect(host.protected, contains('${root.path}/support${Platform.pathSeparator}plain.dx'));
   });
 
   test('encrypted databases get a stored key and the no-backup directory', () async {
@@ -135,7 +135,7 @@ void main() {
     final dir = '${root.path}/custom';
     final db = await DataXFlutter.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
     await db.close();
-    expect(host.excluded, containsAll([dir, '$dir/c.dx']));
+    expect(host.excluded, containsAll([dir, '$dir${Platform.pathSeparator}c.dx']));
   });
 
   test('excludeFromBackup moves plain databases; managed ones are always excluded', () async {
