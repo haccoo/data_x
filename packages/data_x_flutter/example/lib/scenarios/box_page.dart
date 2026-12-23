@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../database/database.dart';
 import '../example_classes/note.dart';
+import '../example_classes/settings.dart';
 import 'widgets.dart';
 
-/// Key-value boxes: dynamic settings with live keys, typed notes under int keys.
+/// Boxes: settings as one object without a key, cached dynamic values under
+/// String keys, typed notes under int keys.
 class const BoxPage({super.key, required final Database db}) extends StatefulWidget {
   @override
   State<BoxPage> createState() => _BoxPageState();
@@ -15,8 +17,9 @@ class const BoxPage({super.key, required final Database db}) extends StatefulWid
 class _BoxPageState extends State<BoxPage> {
   Database get db => widget.db;
 
-  List<MapEntry<String, dynamic>> settings = [];
+  List<MapEntry<String, dynamic>> cached = [];
   List<MapEntry<int, Note>> notes = [];
+  int darkModeChanges = 0;
   bool newestFirst = true;
   final _noteText = TextEditingController();
   final _subscriptions = <StreamSubscription<void>>[];
@@ -26,9 +29,11 @@ class _BoxPageState extends State<BoxPage> {
     super.initState();
     // watch() fires after every commit that touches the box.
     _subscriptions
-      ..add(db.settings.watch().listen((_) => _loadSettings()))
-      ..add(db.notes.watch().listen((_) => _loadNotes()));
-    _loadSettings();
+      ..add(db.cache.watch().listen((_) => _loadCache()))
+      ..add(db.notes.watch().listen((_) => _loadNotes()))
+      // Fires only when darkMode changes, not on every write of the settings.
+      ..add(db.settings.watchField((s) => s.darkMode).listen((_) => setState(() => darkModeChanges++)));
+    _loadCache();
     _loadNotes();
   }
 
@@ -41,9 +46,17 @@ class _BoxPageState extends State<BoxPage> {
     super.dispose();
   }
 
-  Future<void> _loadSettings() async {
-    final entries = await db.settings.entries();
-    if (mounted) setState(() => settings = entries.where((e) => !e.key.startsWith('_')).toList());
+  Future<void> _loadCache() async {
+    final entries = await db.cache.entries();
+    if (mounted) setState(() => cached = entries);
+  }
+
+  Future<void> _cacheCar() async {
+    final cars = cached.where((e) => e.key.startsWith('cars/')).length;
+    await db.cache.putAll({
+      'cars/${cars + 1}': {'name': 'Car ${cars + 1}', 'price': 20000 + cars * 1000},
+      'updatedAt': DateTime.now(),
+    });
   }
 
   Future<void> _loadNotes() async {
@@ -67,82 +80,31 @@ class _BoxPageState extends State<BoxPage> {
         padding: const .fromLTRB(16, 8, 16, 32),
         children: [
           const Explainer(
-            'A box is a sorted map stored on disk: no schema, no ids. Values can be dynamic '
-            '(null, bool, int, double, String, bytes, DateTime, lists, maps) or a class with a generated codec.',
+            'A SingleBox stores one object without a key, such as the settings. A Box is a sorted map on disk: '
+            'many values under String or int keys, dynamic or of one class.',
           ),
-          const SectionTitle('Settings · Box<String, dynamic>'),
-          _LiveKey<String>(
-            db: db,
-            settingKey: 'userName',
-            builder: (value) => TextFormField(
-              key: ValueKey(('userName', value)),
-              initialValue: value,
-              decoration: const InputDecoration(labelText: 'userName', border: OutlineInputBorder()),
-              onFieldSubmitted: (v) => db.settings.put('userName', v),
-            ),
-          ),
-          const SizedBox(height: 4),
-          _LiveKey<bool>(
-            db: db,
-            settingKey: 'darkMode',
-            builder: (value) => SwitchListTile(
-              contentPadding: .zero,
-              title: const Text('darkMode'),
-              subtitle: const Text('The app theme watches this key'),
-              value: value ?? false,
-              onChanged: (v) => db.settings.put('darkMode', v),
-            ),
-          ),
-          _LiveKey<double>(
-            db: db,
-            settingKey: 'fontScale',
-            builder: (value) => Row(
+          const SectionTitle('Settings · SingleBox<Settings>'),
+          Live<Settings?>(() => db.settings.watch(fireImmediately: true), (context, stored) => _settings(stored)),
+          SectionTitle(
+            'Cache · Box<String, dynamic>',
+            trailing: Row(
+              mainAxisSize: .min,
               children: [
-                const Column(
-                  crossAxisAlignment: .start,
-                  children: [
-                    Text('fontScale'),
-                    Text('App text size', style: TextStyle(fontSize: 12)),
-                  ],
-                ),
-                Expanded(
-                  child: Slider(
-                    value: (value ?? 1).clamp(0.8, 1.6),
-                    min: 0.8,
-                    max: 1.6,
-                    divisions: 8,
-                    label: (value ?? 1).toStringAsFixed(1),
-                    onChanged: (v) => db.settings.put('fontScale', v),
-                  ),
-                ),
-                Text((value ?? 1).toStringAsFixed(1)),
+                TextButton(onPressed: cached.isEmpty ? null : db.cache.deleteAll, child: const Text('Clear')),
+                TextButton(onPressed: _cacheCar, child: const Text('Cache a car')),
               ],
             ),
           ),
-          _LiveKey<int>(
-            db: db,
-            settingKey: 'launches',
-            builder: (value) => ListTile(
-              contentPadding: .zero,
-              title: const Text('launches'),
-              subtitle: Text('${value ?? 0}'),
-              trailing: FilledButton.tonal(
-                onPressed: () => db.settings.put('launches', (value ?? 0) + 1),
-                child: const Text('+1'),
-              ),
-            ),
+          CodeBlock(
+            cached.isEmpty ? '(empty)' : [for (final e in cached) "'${e.key}': ${e.value}"].join('\n'),
+            caption: 'STORED ENTRIES (live, ordered by key)',
           ),
           const SizedBox(height: 8),
           const CodeBlock(
-            "await db.settings.put('darkMode', true);\n"
-            "db.settings.watchKey('darkMode')  // Stream<dynamic>\n"
-            '    .listen((v) => ...);',
+            "await db.cache.put('cars/1', {'name': 'Red Falcon', 'price': 24000});\n"
+            "db.cache.watchKey('cars/1')  // one key\n"
+            '    .listen((car) => ...);',
             caption: 'CODE',
-          ),
-          const SizedBox(height: 8),
-          CodeBlock(
-            [for (final e in settings) "'${e.key}': ${_show(e.value)}  (${e.value.runtimeType})"].join('\n'),
-            caption: 'STORED ENTRIES (live)',
           ),
           SectionTitle(
             'Notes · Box<int, Note>',
@@ -197,22 +159,76 @@ class _BoxPageState extends State<BoxPage> {
     );
   }
 
-  static String _show(Object? v) => v is String ? "'$v'" : '$v';
+  /// Reads and writes in one step, so quick changes never overwrite each other.
+  Future<void> _change(Settings Function(Settings s) change) =>
+      db.settings.update((s) => change(s ?? const Settings()));
+
+  Widget _settings(Settings? stored) {
+    final s = stored ?? const Settings();
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        TextFormField(
+          key: ValueKey(('userName', s.userName)),
+          initialValue: s.userName,
+          decoration: const InputDecoration(labelText: 'userName', border: OutlineInputBorder()),
+          onFieldSubmitted: (v) => _change((s) => s.copyWith(userName: v)),
+        ),
+        const SizedBox(height: 4),
+        SwitchListTile(
+          contentPadding: .zero,
+          title: const Text('darkMode'),
+          subtitle: const Text('The app theme watches this field'),
+          value: s.darkMode,
+          onChanged: (v) => _change((s) => s.copyWith(darkMode: v)),
+        ),
+        Row(
+          children: [
+            const Column(
+              crossAxisAlignment: .start,
+              children: [
+                Text('fontScale'),
+                Text('App text size', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+            Expanded(
+              child: Slider(
+                value: s.fontScale.clamp(0.8, 1.6),
+                min: 0.8,
+                max: 1.6,
+                divisions: 8,
+                label: s.fontScale.toStringAsFixed(1),
+                onChanged: (v) => _change((s) => s.copyWith(fontScale: v)),
+              ),
+            ),
+            Text(s.fontScale.toStringAsFixed(1)),
+          ],
+        ),
+        Align(
+          alignment: .centerRight,
+          child: TextButton(
+            onPressed: stored == null ? null : db.settings.delete,
+            child: const Text('Back to defaults'),
+          ),
+        ),
+        CodeBlock(
+          stored == null
+              ? 'null  // nothing stored: const Settings() is used'
+              : "Settings(userName: '${s.userName}', darkMode: ${s.darkMode}, fontScale: ${s.fontScale})",
+          caption: 'STORED OBJECT (live)',
+        ),
+        const SizedBox(height: 8),
+        CodeBlock(
+          'await db.settings.update((s) => (s ?? const Settings()).copyWith(darkMode: true));\n'
+          'db.settings.watchField((s) => s.darkMode)\n'
+          '    .listen((dark) => ...);  // fired $darkModeChanges times',
+          caption: 'CODE',
+        ),
+      ],
+    );
+  }
 
   static String _date(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-}
-
-/// Rebuilds with the current value of one settings key (watchKey).
-class const _LiveKey<T>({
-  required final Database db,
-  required final String settingKey,
-  required final Widget Function(T? value) builder,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Live<dynamic>(
-    () => db.settings.watchKey(settingKey, fireImmediately: true),
-    (context, value) => builder(value is T ? value : null),
-  );
 }

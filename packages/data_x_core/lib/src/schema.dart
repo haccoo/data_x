@@ -105,6 +105,10 @@ final class EntitySchema<T>({
   final List<IndexDef<T>> indexes = const [],
   final List<LinkDef<T>> links = const [],
 
+  /// The stored fields, without the id. In debug mode they are compared with
+  /// those the stored records were written with (empty = not checked).
+  final List<FieldDef> fields = const [],
+
   /// Whether decoded entities are deeply immutable (every field final; no
   /// List, Set, Map, Uint8List or dynamic inside), so reads may share one
   /// instance through the object cache. Set by the generator when it holds.
@@ -132,6 +136,19 @@ final class const DataXSchemas({
 
   /// Value codecs per type for typed boxes.
   final Map<Type, Object> codecs = const {},
+});
+
+/// A stored field of a table entity: its [id] in the record, its Dart [name]
+/// and how it is stored ([kind]: `int`, `String`, `enum`, `object`,
+/// `List<int>`, ...).
+final class const FieldDef(
+  final int id,
+  final String name,
+  final String kind, {
+  final bool nullable = false,
+
+  /// Whether the constructor gives it a default.
+  final bool hasDefault = false,
 });
 
 /// A secondary index. [keys] returns the encoded index keys of an entity: none

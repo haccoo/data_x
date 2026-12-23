@@ -8,6 +8,7 @@ import '../example_classes/license.dart';
 import '../example_classes/note.dart';
 import '../example_classes/passenger.dart';
 import '../example_classes/product.dart';
+import '../example_classes/settings.dart';
 import 'database.dart';
 
 /// Bump when the demo data changes: opening the app then writes it afresh.
@@ -16,7 +17,7 @@ const _seedVersion = 1;
 extension DemoData on Database {
   /// Writes the demo data once (or again after [_seedVersion] changes).
   Future<void> seedIfNeeded() async {
-    if (await settings.get('_seed') == _seedVersion) return;
+    if (await seed.get() == _seedVersion) return;
     await resetDemoData();
   }
 
@@ -32,7 +33,7 @@ extension DemoData on Database {
     await accounts.deleteAll();
     await notes.deleteAll();
     await scratch.deleteAll();
-    await settings.deleteAll();
+    await cache.deleteAll();
 
     await countries.putAll(const [
       Country(id: 1, name: 'Türkiye', flag: '🇹🇷'),
@@ -85,13 +86,13 @@ extension DemoData on Database {
       ),
       3: Note(text: 'Typed values get a generated codec', createdAt: now),
     });
-    await settings.putAll({
-      'userName': 'Hakan',
-      'darkMode': false,
-      'fontScale': 1.0,
-      'launches': 0,
-      '_seed': _seedVersion,
+    await settings.put(const Settings(userName: 'Hakan'));
+    await cache.putAll({
+      'cars/1': {'name': 'Red Falcon', 'price': 24000},
+      'cars/2': {'name': 'Blue Whale', 'price': 31000},
+      'updatedAt': now,
     });
+    await seed.put(_seedVersion);
   });
 }
 

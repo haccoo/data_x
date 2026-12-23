@@ -6,6 +6,26 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## Unreleased
+
+### Engine
+- A write-ahead log written by another engine version is refused with an error instead of being discarded silently.
+
+### Dart
+- `SingleBox<Settings>` stores one object without a key: `get`, `put`, `update`, `delete`, `watch` and `watchField((s) => s.darkMode)`, which only reports changes of that field. The README and the example app keep their settings in one.
+- Index changes, `onUpgrade` and storing the new version are one transaction: a migration that fails keeps nothing and runs again on the next open. `compact()` and `checkpoint()` cannot be called inside it.
+- A new unique index no longer keeps a database with duplicates from opening: `onUpgrade` runs first and can remove them.
+- Opening a database written by a newer version throws the new `UnsupportedVersionException` instead of a `StateError`.
+- In debug mode, opening a table whose stored records no longer fit the entity class (a new required field without a default, a rename without `ix.rename`, a changed type) prints a warning that names the fix. Run `build_runner` again to turn it on.
+- `IntegrityReport`, `CompactionReport` and `DataXStats` print their values.
+
+### Flutter
+- When the stored key of a `.managed` database is gone, `open` throws the new `KeyLostException` and no longer stores a new key that cannot open the file.
+
+### Tooling and docs
+- The README says what runs on the UI thread, that missing fields of old records read as the constructor default, and how to use a database in unit tests.
+- The README's examples build on one `Car` table, come in the order you need them, and show what adding a field does to records saved before.
+
 ## 0.1.5 - 2026-12-23
 
 ### Engine

@@ -99,6 +99,14 @@ class const Remark({super.id = 0, required super.createdAt, super.editedBy, requ
 /// A box value whose ignored field sits between stored positional ones.
 class const Sketch(final String text, [final int cursor = -1, final String? author]);
 
+/// Only used in a [SingleBox].
+class const Preferences({
+  final bool darkMode = false,
+  final String language = 'en',
+  final int? fontSize,
+  final List<String> pinned = const [],
+});
+
 class TestDatabase(
   final String dir, {
   final int schemaVersion = 1,
@@ -126,6 +134,8 @@ class TestDatabase(
   Box<String, Person> get personCache => box<String, Person>('person_cache');
   Box<String, dynamic> get settings => box<String, dynamic>('settings');
   Box<int, Sketch> get sketches => box<int, Sketch>('sketches');
+  SingleBox<Preferences> get preferences => singleBox<Preferences>('preferences');
+  SingleBox<Address> get home => singleBox<Address>('home');
 
   @override
   void configure(Indexes ix) {

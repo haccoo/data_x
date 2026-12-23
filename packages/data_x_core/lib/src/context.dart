@@ -43,7 +43,8 @@ final class const KeyEncryption(final FutureOr<EncryptionKey> Function() key) ex
 ///
 ///   EntityTable<Car> get cars => table<Car>();
 ///   EntityTable<Passenger> get passengers => table<Passenger>();
-///   Box<String, dynamic> get settings => box<String, dynamic>('settings');
+///   SingleBox<Settings> get settings => singleBox<Settings>('settings');
+///   Box<String, dynamic> get cache => box<String, dynamic>('cache');
 ///
 ///   @override
 ///   void configure(Indexes ix) {
@@ -62,7 +63,7 @@ final class const KeyEncryption(final FutureOr<EncryptionKey> Function() key) ex
 abstract class DataXContext({
   required final String name,
 
-  /// Schema version; when it grows, [onUpgrade] runs once on open.
+  /// Schema version; when it grows, [onUpgrade] runs on the next open.
   final int version = 1,
   final String? directory,
   final Durability durability = .normal,
@@ -82,7 +83,9 @@ abstract class DataXContext({
   void configure(Indexes ix) {}
 
   /// Runs on open when the stored version is lower than [version]; tables and
-  /// boxes are usable inside. Opening with a lower version than stored fails.
+  /// boxes are usable inside. It is one write transaction: when it throws,
+  /// nothing it wrote is kept, open fails, and the next open runs it again.
+  /// Opening with a lower version than stored throws [UnsupportedVersionException].
   FutureOr<void> onUpgrade(int fromVersion, int toVersion) {}
 
   bool get isOpen => _db?.isClosed == false;
@@ -183,6 +186,11 @@ abstract class DataXContext({
   /// The box [name] with `int` or `String` keys. Typed values use their
   /// generated codec; `dynamic` and primitive values use [DynamicCodec].
   Box<K, V> box<K extends Object, V>(String name) => dataX.box<K, V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
+
+  /// The box [name] that holds one value without a key, such as the settings of
+  /// the app. The value uses the same codecs as in [box].
+  SingleBox<V> singleBox<V extends Object>(String name) =>
+      dataX.singleBox<V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
 
   /// Runs [fn] in one write transaction (see [DataX.write]).
   Future<R> write<R>(FutureOr<R> Function() fn) => dataX.write(fn);

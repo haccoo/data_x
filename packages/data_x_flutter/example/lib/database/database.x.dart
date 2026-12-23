@@ -23,7 +23,10 @@ final DataXSchemas _schemas = DataXSchemas(
     Account: _accountSchema,
     Transfer: _transferSchema,
   },
-  codecs: <Type, Object>{Note: const _$NoteCodec()},
+  codecs: <Type, Object>{
+    Settings: const _$SettingsCodec(),
+    Note: const _$NoteCodec(),
+  },
 );
 
 // ---- Car ----
@@ -94,6 +97,10 @@ final EntitySchema<Car> _carSchema = EntitySchema<Car>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CarLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(54993, 'model', 'String'),
+  ],
   indexes: <IndexDef<Car>>[],
   links: <LinkDef<Car>>[
     BacklinkDef<Car, Passenger>(
@@ -300,6 +307,13 @@ final EntitySchema<Passenger> _passengerSchema = EntitySchema<Passenger>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$PassengerLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(22355, 'carId', 'int'),
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(26077, 'age', 'int'),
+    FieldDef(46264, 'countryId', 'int', nullable: true),
+    FieldDef(28953, 'licenseId', 'int', nullable: true),
+  ],
   indexes: <IndexDef<Passenger>>[
     IndexDef<Passenger>(
       'carId',
@@ -574,6 +588,10 @@ final EntitySchema<Country> _countrySchema = EntitySchema<Country>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CountryLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(5437, 'flag', 'String'),
+  ],
   indexes: <IndexDef<Country>>[],
   links: <LinkDef<Country>>[
     BacklinkDef<Country, City>(
@@ -737,6 +755,10 @@ final EntitySchema<City> _citySchema = EntitySchema<City>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CityLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(46264, 'countryId', 'int'),
+    FieldDef(12511, 'name', 'String'),
+  ],
   indexes: <IndexDef<City>>[
     IndexDef<City>(
       'countryId',
@@ -947,6 +969,10 @@ final EntitySchema<License> _licenseSchema = EntitySchema<License>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(38341, 'code', 'String'),
+    FieldDef(10841, 'vehicles', 'String'),
+  ],
   indexes: <IndexDef<License>>[],
   links: <LinkDef<License>>[],
 );
@@ -1097,6 +1123,13 @@ final EntitySchema<Product> _productSchema = EntitySchema<Product>(
   decode: (id, r) => $Product.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(36190, 'category', 'enum'),
+    FieldDef(20078, 'price', 'double'),
+    FieldDef(16793, 'stock', 'int'),
+    FieldDef(8118, 'tags', 'List<String>', hasDefault: true),
+  ],
   indexes: <IndexDef<Product>>[
     IndexDef<Product>(
       'name',
@@ -1404,6 +1437,10 @@ final EntitySchema<Account> _accountSchema = EntitySchema<Account>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(47539, 'owner', 'String'),
+    FieldDef(2673, 'balance', 'int'),
+  ],
   indexes: <IndexDef<Account>>[],
   links: <LinkDef<Account>>[],
 );
@@ -1539,6 +1576,12 @@ final EntitySchema<Transfer> _transferSchema = EntitySchema<Transfer>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(30701, 'fromId', 'int'),
+    FieldDef(31296, 'toId', 'int'),
+    FieldDef(14796, 'amount', 'int'),
+    FieldDef(17069, 'at', 'DateTime'),
+  ],
   indexes: <IndexDef<Transfer>>[
     IndexDef<Transfer>(
       'at',
@@ -1645,6 +1688,68 @@ extension TransferTable on EntityTable<Transfer> {
   int deleteAllSync([Iterable<int>? ids]) => $dxDeleteAllSync(this, ids);
 }
 
+// ---- Settings ----
+
+/// Record encoding of [Settings] (generated).
+abstract final class $Settings {
+  static void encode(Settings e, RecordWriter w) {
+    w.field(39254).writeString(e.userName);
+    w.field(41688).writeBool(e.darkMode);
+    w.field(11739).writeDouble(e.fontScale);
+  }
+
+  static Settings decode(RecordReader r) {
+    String? _$userName;
+    bool? _$darkMode;
+    double? _$fontScale;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 39254:
+          _$userName = r.input.readString();
+        case 41688:
+          _$darkMode = r.input.readBool();
+        case 11739:
+          _$fontScale = r.input.readDouble();
+        default:
+          r.skip();
+      }
+    }
+    return Settings(
+      userName: _$userName ?? 'Guest',
+      darkMode: _$darkMode ?? false,
+      fontScale: _$fontScale ?? 1,
+    );
+  }
+}
+
+/// `copyWith` of [Settings]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class SettingsCopyWith {
+  Settings call({String userName, bool darkMode, double fontScale});
+}
+
+final class _SettingsCopyWith implements SettingsCopyWith {
+  const _SettingsCopyWith(this._v);
+
+  final Settings _v;
+
+  @override
+  Settings call({
+    Object? userName = _dxUnset,
+    Object? darkMode = _dxUnset,
+    Object? fontScale = _dxUnset,
+  }) => Settings(
+    userName: identical(userName, _dxUnset) ? _v.userName : userName as String,
+    darkMode: identical(darkMode, _dxUnset) ? _v.darkMode : darkMode as bool,
+    fontScale: identical(fontScale, _dxUnset)
+        ? _v.fontScale
+        : fontScale as double,
+  );
+}
+
+extension SettingsCopyWithExtension on Settings {
+  SettingsCopyWith get copyWith => _SettingsCopyWith(this);
+}
+
 // ---- Note ----
 
 /// Record encoding of [Note] (generated).
@@ -1705,6 +1810,24 @@ final class _NoteCopyWith implements NoteCopyWith {
 
 extension NoteCopyWithExtension on Note {
   NoteCopyWith get copyWith => _NoteCopyWith(this);
+}
+
+/// Box value codec of [Settings] (generated).
+final class _$SettingsCodec extends $DxCodec<Settings> {
+  const _$SettingsCodec();
+
+  @override
+  void encode(Settings value, BytesWriter w) {
+    final rw = RecordWriter(w);
+    $Settings.encode(value, rw);
+    rw.end();
+  }
+
+  @override
+  Settings decode(BytesReader r) => $Settings.decode(RecordReader(r));
+
+  @override
+  bool get immutable => true;
 }
 
 /// Box value codec of [Note] (generated).

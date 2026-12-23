@@ -190,6 +190,31 @@ fn not_a_database_and_foreign_wal() {
 }
 
 #[test]
+fn wal_of_another_version_is_refused_and_kept() {
+    let dir = crash("wal_of_another_version_is_refused_and_kept", |path| {
+        filled(path, Options::default().durability, 20)
+    });
+    let wal = wal_of(&dir.db());
+    let original = fs::read(&wal).unwrap();
+    let mut newer = original.clone();
+    newer[8..12].copy_from_slice(&2u32.to_le_bytes());
+    let crc = crc32fast::hash(&newer[..44]);
+    newer[44..48].copy_from_slice(&crc.to_le_bytes());
+    fs::write(&wal, &newer).unwrap();
+
+    assert!(matches!(
+        Database::open(dir.db(), Options::default()),
+        Err(DxError::UnsupportedVersion(2))
+    ));
+    assert!(fs::read(&wal).unwrap() == newer, "the WAL is left alone");
+
+    // The version that wrote it still finds every commit.
+    fs::write(&wal, &original).unwrap();
+    let db = open(&dir.db());
+    assert_eq!(db.begin_read().unwrap().count("c").unwrap(), 200);
+}
+
+#[test]
 fn checkpoint_waits_for_readers() {
     let dir = TempDir::new("ckpt-readers");
     let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);

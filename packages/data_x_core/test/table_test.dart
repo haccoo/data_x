@@ -197,9 +197,70 @@ void main() {
     expect(db.dataX.version, 3);
     expect(db.users.query().getByIdSync(1)!.name, 'ADA');
     await db.close();
-    await expectLater(TestDatabase(dir.path, schemaVersion: 2).open(), throwsStateError);
+    final older = TestDatabase(dir.path, schemaVersion: 2);
+    await expectLater(older.open(), throwsA(isA<UnsupportedVersionException>()));
+    expect(older.openSync, throwsA(isA<UnsupportedVersionException>()));
     db = TestDatabase(dir.path, schemaVersion: 3);
     await db.open();
+  });
+
+  test('a failed migration keeps nothing and runs again on the next open', () async {
+    db.settings.putSync('n', 0);
+    db.users.putAllSync(sample());
+    await db.close();
+
+    var fail = true;
+    final seen = <int>[];
+    void step(TestDatabase db) {
+      final n = db.settings.getSync('n') as int;
+      seen.add(n);
+      db.settings.putSync('n', n + 1);
+      db.writeSync(() => db.users.deleteAllSync()); // a nested write joins
+      if (fail) throw StateError('half way');
+    }
+
+    final async = TestDatabase(
+      dir.path,
+      schemaVersion: 2,
+      upgrade: (db, _, _) async {
+        await db.settings.put('async', true);
+        step(db);
+      },
+    );
+    final sync = TestDatabase(dir.path, schemaVersion: 2, upgrade: (db, _, _) => step(db));
+    await expectLater(async.open(), throwsStateError);
+    expect(sync.openSync, throwsStateError);
+    expect(async.isOpen || sync.isOpen, isFalse);
+
+    // The old version still opens it, with the old data.
+    await db.open();
+    expect(db.dataX.version, 1);
+    expect(db.settings.getSync('n'), 0);
+    expect(db.settings.containsKeySync('async'), isFalse);
+    expect(db.users.query().countSync(), 4);
+    await db.close();
+
+    fail = false;
+    await async.open();
+    expect(seen, [0, 0, 0], reason: 'every run starts from the old data');
+    expect(async.settings.getSync('n'), 1);
+    expect(async.users.query().countSync(), 0);
+    expect(async.dataX.version, 2);
+    await async.close();
+    sync.openSync();
+    expect(seen, hasLength(3), reason: 'done: it does not run again');
+    await sync.close();
+    db = TestDatabase(dir.path, schemaVersion: 2);
+    await db.open();
+  });
+
+  test('two isolates opening at the same time migrate once', () async {
+    db.settings.putSync('n', 0);
+    await db.close();
+    await Future.wait([for (var i = 0; i < 4; i++) Isolate.run(_upgradeTask(dir.path))]);
+    db = TestDatabase(dir.path, schemaVersion: 2);
+    await db.open();
+    expect(db.settings.getSync('n'), 1);
   });
 
   test('both durability modes keep committed data across reopen', () async {
@@ -234,6 +295,21 @@ void main() {
     expect(db.users.query().emailEqualTo('iso@x.io').getFirstSync()!.name, 'FromIsolate');
   });
 }
+
+/// Opens [path] with version 2, whose migration adds 1 to `n`.
+Future<void> Function() _upgradeTask(String path) => () async {
+  final db = TestDatabase(
+    path,
+    schemaVersion: 2,
+    upgrade: (db, _, _) async {
+      final n = db.settings.getSync('n') as int;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await db.settings.put('n', n + 1);
+    },
+  );
+  await db.open();
+  await db.close();
+};
 
 /// Built at top level so the closure captures nothing but [path].
 Future<List<String>> Function() _isolateTask(String path) =>

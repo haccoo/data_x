@@ -32,7 +32,7 @@ enum Scenario(final String title, final String subtitle, final IconData icon) {
   ),
   box(
     'Key-value box',
-    'Settings as dynamic values with live watchKey, notes as typed values under int keys',
+    'Settings as one object without a key, cached values under String keys, notes under int keys',
     Icons.inventory_2_outlined,
   ),
   transactions(
@@ -56,19 +56,20 @@ enum Scenario(final String title, final String subtitle, final IconData icon) {
 class const ExampleApp({super.key, required final Database db}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // The box scenario's darkMode and fontScale settings style the whole app, live.
-    return Live<dynamic>(
-      () => db.settings.watchKey('darkMode', fireImmediately: true),
+    // The box scenario's darkMode and fontScale settings style the whole app,
+    // live. watchField rebuilds only when that field changes.
+    return Live<bool?>(
+      () => db.settings.watchField((s) => s.darkMode, fireImmediately: true),
       (context, dark) => MaterialApp(
         title: 'data_x examples',
         debugShowCheckedModeBanner: false,
         themeMode: dark == true ? .dark : .light,
         theme: ThemeData(colorSchemeSeed: Colors.indigo),
         darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: .dark),
-        builder: (context, child) => Live<dynamic>(
-          () => db.settings.watchKey('fontScale', fireImmediately: true),
+        builder: (context, child) => Live<double?>(
+          () => db.settings.watchField((s) => s.fontScale, fireImmediately: true),
           (context, scale) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: .linear(scale is double ? scale : 1)),
+            data: MediaQuery.of(context).copyWith(textScaler: .linear(scale ?? 1)),
             child: child!,
           ),
         ),

@@ -21,12 +21,19 @@ sealed class StoredType(final DartType dartType) {
   /// Default for a missing non-nullable value.
   String get defaultValue;
 
+  /// How values are stored, for `FieldDef.kind` (data_x_core compares it with
+  /// the kind the stored records were written with).
+  String get storedKind;
+
   /// Statement writing [v] (possibly null) when the type is nullable.
   String writeNullable(String v, String w) => nullable ? '$v == null ? $w.writeNull() : ${write(v, w)}' : write(v, w);
 }
 
 /// [kind]: int, double, num, bool, String, DateTime, Duration or Uint8List.
 final class ScalarType(super.dartType, final String kind) extends StoredType {
+  @override
+  String get storedKind => kind;
+
   @override
   String write(String v, String w) => switch (kind) {
     'int' => '$w.writeInt($v)',
@@ -68,6 +75,9 @@ final class ScalarType(super.dartType, final String kind) extends StoredType {
 
 final class EnumType(super.dartType) extends StoredType {
   @override
+  String get storedKind => 'enum';
+
+  @override
   String write(String v, String w) => '$w.writeString($v.name)';
 
   @override
@@ -79,6 +89,9 @@ final class EnumType(super.dartType) extends StoredType {
 
 final class EmbeddedType(super.dartType) extends StoredType {
   @override
+  String get storedKind => 'object';
+
+  @override
   String write(String v, String w) => '$w.writeObject((rw) => \$$name.encode($v, rw))';
 
   @override
@@ -89,6 +102,9 @@ final class EmbeddedType(super.dartType) extends StoredType {
 }
 
 final class ListType(super.dartType, final StoredType element, {required final bool isSet}) extends StoredType {
+  @override
+  String get storedKind => 'List<${element.storedKind}>';
+
   @override
   String write(String v, String w) => '$w.writeList($v, (w, e) => ${element.writeNullable('e', 'w')})';
 
@@ -106,6 +122,9 @@ final class ListType(super.dartType, final StoredType element, {required final b
 
 final class MapType(super.dartType, final StoredType key, final StoredType value) extends StoredType {
   @override
+  String get storedKind => 'Map<${key.storedKind}, ${value.storedKind}>';
+
+  @override
   String write(String v, String w) =>
       '$w.writeMap($v, (w, k) => ${key.write('k', 'w')}, (w, e) => ${value.writeNullable('e', 'w')})';
 
@@ -120,6 +139,9 @@ final class MapType(super.dartType, final StoredType key, final StoredType value
 }
 
 final class DynamicStoredType(super.dartType) extends StoredType {
+  @override
+  String get storedKind => 'dynamic';
+
   @override
   bool get nullable => true;
 

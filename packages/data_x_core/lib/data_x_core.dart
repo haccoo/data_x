@@ -2,12 +2,14 @@
 ///
 /// ```dart
 /// class const User({super.id = 0, required final String email, final int? age}) extends Entity<int>;
+/// class const Settings({final bool darkMode = false, final String language = 'en'});
 ///
 /// class AppDatabase() extends DataXContext {
 ///   this : super(name: 'app', version: 1);
 ///
 ///   EntityTable<User> get users => table<User>();
-///   Box<String, dynamic> get settings => box<String, dynamic>('settings');
+///   SingleBox<Settings> get settings => singleBox<Settings>('settings'); // one object
+///   Box<String, dynamic> get cache => box<String, dynamic>('cache'); // values under keys
 ///
 ///   @override
 ///   void configure(Indexes ix) => ix.unique<User>((x) => x.email);
@@ -20,7 +22,8 @@
 /// await db.open(directory: dir);
 /// final ada = await db.users.put(const User(email: 'ada@example.com'));
 /// final found = await db.users.query().emailEqualTo('ada@example.com').getFirst();
-/// await db.settings.put('theme', 'dark');
+/// await db.settings.put(const Settings(darkMode: true));
+/// await db.cache.put('users/1', {'name': 'Ada'});
 /// ```
 library;
 
@@ -52,7 +55,8 @@ export 'src/data_x.dart'
         QStart,
         Query,
         QueryFilterStage,
-        QueryWhereStage;
+        QueryWhereStage,
+        SingleBox;
 export 'src/errors.dart';
 export 'src/native/native.dart' show Bound, CompactionReport, DataXStats, Durability, EncryptionKey, IntegrityReport;
 export 'src/schema.dart';

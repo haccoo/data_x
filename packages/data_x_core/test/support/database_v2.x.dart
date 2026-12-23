@@ -98,6 +98,12 @@ final EntitySchema<User> _userSchema = EntitySchema<User>(
   decode: (id, r) => $User.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[
+    FieldDef(55616, 'email', 'String'),
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(26077, 'age', 'int', nullable: true),
+    FieldDef(8118, 'tags', 'List<String>', hasDefault: true),
+  ],
   indexes: <IndexDef<User>>[
     IndexDef<User>(
       'email',

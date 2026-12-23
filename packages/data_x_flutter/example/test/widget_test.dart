@@ -86,13 +86,49 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('box: settings are written and watched', (tester) async {
+  testWidgets('box: settings are one object, watched by field', (tester) async {
     await openScenario(tester, .box);
-    expect(code("'userName': 'Hakan'"), findsOneWidget);
-    await tester.tap(find.text('darkMode'));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await settle(tester);
+    }
+
+    ThemeMode? theme() => tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode;
+
+    expect(code("Settings(userName: 'Hakan', darkMode: false"), findsOneWidget);
+    expect(theme(), ThemeMode.light);
+    await tester.enterText(find.byType(TextFormField), 'Ada');
+    await tester.testTextInput.receiveAction(.done);
     await settle(tester);
-    expect(db.settings.getSync('darkMode'), isTrue);
-    expect(code("'darkMode': true"), findsOneWidget);
+    expect(code("Settings(userName: 'Ada', darkMode: false"), findsOneWidget);
+    expect(code('fired 0 times'), findsOneWidget, reason: 'darkMode did not change');
+
+    await tap(find.text('darkMode'));
+    expect(db.settings.getSync()!.darkMode, isTrue);
+    expect(code("Settings(userName: 'Ada', darkMode: true"), findsOneWidget);
+    expect(code('fired 1 times'), findsOneWidget);
+    expect(theme(), ThemeMode.dark);
+
+    await tap(find.text('Back to defaults'));
+    expect(db.settings.getSync(), isNull);
+    expect(code('nothing stored'), findsOneWidget);
+    expect(theme(), ThemeMode.light);
+    await finish(tester);
+  });
+
+  testWidgets('box: cached values are listed by key', (tester) async {
+    await openScenario(tester, .box);
+    expect(code("'cars/2': {name: Blue Whale, price: 31000}"), findsOneWidget);
+    await tester.ensureVisible(find.text('Cache a car'));
+    await tester.tap(find.text('Cache a car'));
+    await settle(tester);
+    expect(db.cache.getSync('cars/3'), {'name': 'Car 3', 'price': 22000});
+    expect(code("'cars/3': {name: Car 3"), findsOneWidget);
+    await tester.tap(find.text('Clear'));
+    await settle(tester);
+    expect(db.cache.lengthSync, 0);
+    expect(code('(empty)'), findsOneWidget);
     await finish(tester);
   });
 

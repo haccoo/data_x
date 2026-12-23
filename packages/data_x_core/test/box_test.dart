@@ -244,6 +244,9 @@ void main() {
     expect(report.bytesFreed, before - File(path).lengthSync());
     expect(db.stats().freePages, 0);
     expect(db.checkIntegrity().freePages, 0);
+    expect('$report', contains('bytesFreed: ${report.bytesFreed}'));
+    expect('${db.stats()}', startsWith('DataXStats(pageCount: ${report.pagesAfter}, freePages: 0,'));
+    expect('${db.checkIntegrity()}', startsWith('IntegrityReport(pages: ${report.pagesAfter}, '));
 
     // Writes queued after the compaction run behind it.
     final later = box.put(1001, Uint8List(1));

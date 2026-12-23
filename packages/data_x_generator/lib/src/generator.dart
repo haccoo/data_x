@@ -48,7 +48,7 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
 
   String emit() {
     final tableTypes = <ClassElement>[];
-    final boxTypes = <ClassElement>[];
+    final boxTypes = <ClassElement>{};
     for (final g in context.getters) {
       final t = g.returnType;
       if (t is! InterfaceType) continue;
@@ -58,8 +58,8 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
           throw InvalidGenerationSourceError('${g.name}: EntityTable needs a class extending Entity', element: g);
         }
         tableTypes.add(e.element as ClassElement);
-      } else if (isCore(t.element, 'Box')) {
-        final v = t.typeArguments[1];
+      } else if (isCore(t.element, 'Box') || isCore(t.element, 'SingleBox')) {
+        final v = t.typeArguments.last;
         if (v is InterfaceType && v.element is ClassElement && !v.element.library.isInSdk) {
           boxTypes.add(v.element as ClassElement);
         }
@@ -245,6 +245,17 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
     b.writeln('  withId: (e, id) => e.copyWith(id: id as $id),');
     if (_immutable(m, models)) b.writeln('  immutable: true,');
     if (m.links.isNotEmpty) b.writeln('  linked: _\$${c}Linked.new,');
+    b.writeln('  fields: const <FieldDef>[');
+    for (final f in m.fields) {
+      final hasDefault = m.params.any((p) => p.name == f.name && p.defaultValueCode != null);
+      final args = [
+        "${f.fieldId}, '${f.name}', '${f.type.storedKind}'",
+        if (f.type.nullable) 'nullable: true',
+        if (hasDefault) 'hasDefault: true',
+      ];
+      b.writeln('    FieldDef(${args.join(', ')}),');
+    }
+    b.writeln('  ],');
     b.writeln('  indexes: <IndexDef<$c>>[');
     for (final f in m.fields) {
       final i = f.index;

@@ -35,12 +35,20 @@ final class DataXStats(
   final int walFrames,
   final int cachedPages,
   final int txnId,
-);
+) {
+  @override
+  String toString() =>
+      'DataXStats(pageCount: $pageCount, freePages: $freePages, walFrames: $walFrames, '
+      'cachedPages: $cachedPages, txnId: $txnId)';
+}
 
 /// Result of [DataX.compact]: the file's size in 16 KiB pages before and after.
 final class CompactionReport(final int pagesBefore, final int pagesAfter) {
   /// Bytes the file shrank by.
   int get bytesFreed => (pagesBefore - pagesAfter) * 16384;
+
+  @override
+  String toString() => 'CompactionReport(pagesBefore: $pagesBefore, pagesAfter: $pagesAfter, bytesFreed: $bytesFreed)';
 }
 
 /// Result of a full integrity check.
@@ -51,7 +59,12 @@ final class IntegrityReport(
   final int freePages,
   final int collections,
   final int records,
-);
+) {
+  @override
+  String toString() =>
+      'IntegrityReport(pages: $pages, treePages: $treePages, overflowPages: $overflowPages, '
+      'freePages: $freePages, collections: $collections, records: $records)';
+}
 
 String _lastError() {
   final p = dx.dx_last_error();

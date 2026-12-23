@@ -25,7 +25,8 @@ abstract final class DataXFlutter {
   /// [encryption] says where the key comes from: with [Encryption.managed] a
   /// random 256-bit key is created on first open and kept in secure storage
   /// under [keyAlias] (default `data_x/<name>`); with [Encryption.key] the
-  /// callback returns your key.
+  /// callback returns your key. When the file exists but its stored key is
+  /// gone, [KeyLostException] is thrown and nothing is changed.
   ///
   /// The file goes to the app's backed-up support directory unless
   /// [excludeFromBackup] is true (data that can be rebuilt, such as caches).
@@ -53,19 +54,38 @@ abstract final class DataXFlutter {
     await Directory(dir).create(recursive: true);
     final path = '$dir${Platform.pathSeparator}$name.dx';
 
-    final dbKey = switch (encryption) {
-      null => null,
-      ManagedEncryption() => EncryptionKey.raw(await _storedKey(keyAlias ?? 'data_x/$name')),
-      KeyEncryption(:final key) => await key(),
-    };
-    final db = await DataX.open(
-      path,
-      schemas: schemas,
-      version: version,
-      onUpgrade: onUpgrade,
-      durability: durability,
-      key: dbKey,
-    );
+    final alias = keyAlias ?? 'data_x/$name';
+    var keyLost = false;
+    final EncryptionKey? dbKey;
+    switch (encryption) {
+      case null:
+        dbKey = null;
+      case ManagedEncryption():
+        // Never create a key for a file that exists: it could not open it, and
+        // storing it would hide that the real one is gone.
+        final stored = await _storedKey(alias, create: !File(path).existsSync());
+        keyLost = stored == null;
+        // Without a key, a random one that is not stored still tells an
+        // encrypted file (wrong key) from a plain or damaged one.
+        dbKey = EncryptionKey.raw(stored ?? _randomKey());
+      case KeyEncryption(:final key):
+        dbKey = await key();
+    }
+    final DataX db;
+    try {
+      db = await DataX.open(
+        path,
+        schemas: schemas,
+        version: version,
+        onUpgrade: onUpgrade,
+        durability: durability,
+        key: dbKey,
+        create: !keyLost,
+      );
+    } on WrongKeyException {
+      if (!keyLost) rethrow;
+      throw KeyLostException(-200, 'the key "$alias" of $path is not in secure storage; the data cannot be read');
+    }
     try {
       for (final p in [dir, path, '$path-wal']) {
         if (FileSystemEntity.typeSync(p) == .notFound) continue;
@@ -100,20 +120,29 @@ abstract final class DataXFlutter {
     return exclude ? dirs.noBackup : dirs.support;
   }
 
-  /// Reads the key under [alias], creating it on first use. Concurrent opens
-  /// in this isolate share one creation.
-  static Future<Uint8List> _storedKey(String alias) {
+  /// Reads the key under [alias]. A missing one is created when [create] is
+  /// true, else the result is null. Concurrent opens in this isolate share one
+  /// creation.
+  static Future<Uint8List?> _storedKey(String alias, {required bool create}) async {
+    final existing = await (_pendingKeys[alias] ?? _host.readKey(alias));
+    if (existing != null) return existing;
+    if (!create) return _pendingKeys[alias];
     return _pendingKeys[alias] ??= () async {
       try {
+        // Another open may have created it while this one was reading.
         final existing = await _host.readKey(alias);
         if (existing != null) return existing;
-        final random = Random.secure();
-        final fresh = Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
+        final fresh = _randomKey();
         await _host.writeKey(alias, fresh);
         return fresh;
       } finally {
         _pendingKeys.remove(alias);
       }
     }();
+  }
+
+  static Uint8List _randomKey() {
+    final random = Random.secure();
+    return Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
   }
 }

@@ -8,6 +8,7 @@ import '../example_classes/license.dart';
 import '../example_classes/note.dart';
 import '../example_classes/passenger.dart';
 import '../example_classes/product.dart';
+import '../example_classes/settings.dart';
 
 part 'database.x.dart';
 
@@ -29,9 +30,14 @@ class Database([final String? path]) extends DataXContext {
   EntityTable<Account> get accounts => table<Account>();
   EntityTable<Transfer> get transfers => table<Transfer>();
 
-  // Box scenario: dynamic values under String keys, typed values under int keys.
-  Box<String, dynamic> get settings => box<String, dynamic>('settings');
+  // Box scenario: one object without a key, dynamic values under String keys,
+  // typed values under int keys.
+  SingleBox<Settings> get settings => singleBox<Settings>('app_settings');
+  Box<String, dynamic> get cache => box<String, dynamic>('cache');
   Box<int, Note> get notes => box<int, Note>('notes');
+
+  // Which demo data was written (see seed.dart).
+  SingleBox<int> get seed => singleBox<int>('seed');
 
   // Maintenance scenario: throwaway records to grow and shrink the file.
   Box<int, String> get scratch => box<int, String>('scratch');

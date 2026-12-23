@@ -77,12 +77,18 @@ Future<void> main(List<String> args) async {
 // Commands
 // ---------------------------------------------------------------------------
 
-/// Writes [version] into every pubspec, the Cargo workspace (and lock file)
-/// and data_x_core's version.dart.
+/// Writes [version] into every pubspec (data_x_flutter's data_x_core constraint
+/// included), the Cargo workspace (and lock file) and data_x_core's version.dart.
 Future<void> setVersion(String version) async {
   for (final pkg in _packages) {
     _rewrite('packages/$pkg/pubspec.yaml', RegExp(r'^version:\s*\S+', multiLine: true), 'version: $version');
   }
+  // In 0.x, ^0.1.5 excludes 0.2.0: without this the plugin would get an old core.
+  _rewrite(
+    'packages/data_x_flutter/pubspec.yaml',
+    RegExp(r'^  data_x_core:\s*\^\S+', multiLine: true),
+    '  data_x_core: ^$version',
+  );
   _rewrite(
     'native/Cargo.toml',
     RegExp(r'(\[workspace\.package\][^\[]*?\nversion\s*=\s*)"[^"]*"'),

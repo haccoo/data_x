@@ -32,6 +32,7 @@ final DataXSchemas _schemas = DataXSchemas(
     Address: const _$AddressCodec(),
     Person: const _$PersonCodec(),
     Sketch: const _$SketchCodec(),
+    Preferences: const _$PreferencesCodec(),
   },
 );
 
@@ -222,6 +223,21 @@ final EntitySchema<Person> _personSchema = EntitySchema<Person>(
   decode: (id, r) => $Person.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(55616, 'email', 'String'),
+    FieldDef(26077, 'age', 'int', nullable: true),
+    FieldDef(15846, 'role', 'enum', hasDefault: true),
+    FieldDef(8118, 'tags', 'List<String>', hasDefault: true),
+    FieldDef(1337, 'address', 'object', nullable: true),
+    FieldDef(52142, 'history', 'List<object>', hasDefault: true),
+    FieldDef(56563, 'scores', 'Map<String, int>', hasDefault: true),
+    FieldDef(1657, 'born', 'DateTime', nullable: true),
+    FieldDef(27632, 'avatar', 'Uint8List', nullable: true),
+    FieldDef(65475, 'nickname', 'String', nullable: true),
+    FieldDef(24624, 'lucky', 'List<int>', hasDefault: true),
+    FieldDef(46457, 'extra', 'dynamic', nullable: true),
+  ],
   indexes: <IndexDef<Person>>[
     IndexDef<Person>(
       'email',
@@ -552,6 +568,12 @@ final EntitySchema<User> _userSchema = EntitySchema<User>(
   decode: (id, r) => $User.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[
+    FieldDef(55616, 'email', 'String'),
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(26077, 'age', 'int', nullable: true),
+    FieldDef(8118, 'tags', 'List<String>', hasDefault: true),
+  ],
   indexes: <IndexDef<User>>[
     IndexDef<User>(
       'email',
@@ -842,6 +864,7 @@ final EntitySchema<Team> _teamSchema = EntitySchema<Team>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$TeamLinked.new,
+  fields: const <FieldDef>[FieldDef(11628, 'title', 'String')],
   indexes: <IndexDef<Team>>[],
   links: <LinkDef<Team>>[
     BacklinkDef<Team, Member>(
@@ -1001,6 +1024,10 @@ final EntitySchema<Member> _memberSchema = EntitySchema<Member>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$MemberLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(59412, 'teamId', 'int'),
+    FieldDef(45919, 'nick', 'String'),
+  ],
   indexes: <IndexDef<Member>>[
     IndexDef<Member>(
       'teamId',
@@ -1210,6 +1237,7 @@ final EntitySchema<Customer> _customerSchema = EntitySchema<Customer>(
   withId: (e, id) => e.copyWith(id: id as String),
   immutable: true,
   linked: _$CustomerLinked.new,
+  fields: const <FieldDef>[FieldDef(12511, 'name', 'String')],
   indexes: <IndexDef<Customer>>[],
   links: <LinkDef<Customer>>[
     BacklinkDef<Customer, Invoice>(
@@ -1385,6 +1413,10 @@ final EntitySchema<Invoice> _invoiceSchema = EntitySchema<Invoice>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$InvoiceLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(42088, 'customerId', 'String'),
+    FieldDef(38445, 'total', 'double'),
+  ],
   indexes: <IndexDef<Invoice>>[
     IndexDef<Invoice>(
       'customerId',
@@ -1662,6 +1694,7 @@ final EntitySchema<Car> _carSchema = EntitySchema<Car>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CarLinked.new,
+  fields: const <FieldDef>[FieldDef(12511, 'name', 'String')],
   indexes: <IndexDef<Car>>[],
   links: <LinkDef<Car>>[
     BacklinkDef<Car, Passenger>(
@@ -1860,6 +1893,12 @@ final EntitySchema<Passenger> _passengerSchema = EntitySchema<Passenger>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$PassengerLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(22355, 'carId', 'int'),
+    FieldDef(46264, 'countryId', 'int', nullable: true),
+    FieldDef(28953, 'licenseId', 'int', nullable: true),
+  ],
   indexes: <IndexDef<Passenger>>[
     IndexDef<Passenger>(
       'carId',
@@ -2127,6 +2166,7 @@ final EntitySchema<Country> _countrySchema = EntitySchema<Country>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CountryLinked.new,
+  fields: const <FieldDef>[FieldDef(12511, 'name', 'String')],
   indexes: <IndexDef<Country>>[],
   links: <LinkDef<Country>>[
     BacklinkDef<Country, City>(
@@ -2288,6 +2328,10 @@ final EntitySchema<City> _citySchema = EntitySchema<City>(
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
   linked: _$CityLinked.new,
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(46264, 'countryId', 'int'),
+  ],
   indexes: <IndexDef<City>>[
     IndexDef<City>(
       'countryId',
@@ -2489,6 +2533,7 @@ final EntitySchema<License> _licenseSchema = EntitySchema<License>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[FieldDef(38341, 'code', 'String')],
   indexes: <IndexDef<License>>[],
   links: <LinkDef<License>>[],
 );
@@ -2624,6 +2669,10 @@ final EntitySchema<Article> _articleSchema = EntitySchema<Article>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(56982, 'createdAt', 'DateTime'),
+    FieldDef(11628, 'title', 'String'),
+  ],
   indexes: <IndexDef<Article>>[
     IndexDef<Article>(
       'createdAt',
@@ -2802,6 +2851,10 @@ final EntitySchema<Remark> _remarkSchema = EntitySchema<Remark>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(56982, 'createdAt', 'DateTime'),
+    FieldDef(62424, 'text', 'String'),
+  ],
   indexes: <IndexDef<Remark>>[
     IndexDef<Remark>(
       'createdAt',
@@ -3007,6 +3060,79 @@ extension SketchCopyWithExtension on Sketch {
   SketchCopyWith get copyWith => _SketchCopyWith(this);
 }
 
+// ---- Preferences ----
+
+/// Record encoding of [Preferences] (generated).
+abstract final class $Preferences {
+  static void encode(Preferences e, RecordWriter w) {
+    w.field(41688).writeBool(e.darkMode);
+    w.field(33172).writeString(e.language);
+    final _$fontSize = e.fontSize;
+    if (_$fontSize != null) w.field(11760).writeInt(_$fontSize);
+    w.field(37856).writeList(e.pinned, (w, e) => w.writeString(e));
+  }
+
+  static Preferences decode(RecordReader r) {
+    bool? _$darkMode;
+    String? _$language;
+    int? _$fontSize;
+    List<String>? _$pinned;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 41688:
+          _$darkMode = r.input.readBool();
+        case 33172:
+          _$language = r.input.readString();
+        case 11760:
+          _$fontSize = r.input.readInt();
+        case 37856:
+          _$pinned = r.input.readList<String>((r) => r.readString() ?? '');
+        default:
+          r.skip();
+      }
+    }
+    return Preferences(
+      darkMode: _$darkMode ?? false,
+      language: _$language ?? 'en',
+      fontSize: _$fontSize,
+      pinned: _$pinned ?? const [],
+    );
+  }
+}
+
+/// `copyWith` of [Preferences]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class PreferencesCopyWith {
+  Preferences call({
+    bool darkMode,
+    String language,
+    int? fontSize,
+    List<String> pinned,
+  });
+}
+
+final class _PreferencesCopyWith implements PreferencesCopyWith {
+  const _PreferencesCopyWith(this._v);
+
+  final Preferences _v;
+
+  @override
+  Preferences call({
+    Object? darkMode = _dxUnset,
+    Object? language = _dxUnset,
+    Object? fontSize = _dxUnset,
+    Object? pinned = _dxUnset,
+  }) => Preferences(
+    darkMode: identical(darkMode, _dxUnset) ? _v.darkMode : darkMode as bool,
+    language: identical(language, _dxUnset) ? _v.language : language as String,
+    fontSize: identical(fontSize, _dxUnset) ? _v.fontSize : fontSize as int?,
+    pinned: identical(pinned, _dxUnset) ? _v.pinned : pinned as List<String>,
+  );
+}
+
+extension PreferencesCopyWithExtension on Preferences {
+  PreferencesCopyWith get copyWith => _PreferencesCopyWith(this);
+}
+
 /// Box value codec of [Address] (generated).
 final class _$AddressCodec extends $DxCodec<Address> {
   const _$AddressCodec();
@@ -3057,4 +3183,19 @@ final class _$SketchCodec extends $DxCodec<Sketch> {
 
   @override
   bool get immutable => true;
+}
+
+/// Box value codec of [Preferences] (generated).
+final class _$PreferencesCodec extends $DxCodec<Preferences> {
+  const _$PreferencesCodec();
+
+  @override
+  void encode(Preferences value, BytesWriter w) {
+    final rw = RecordWriter(w);
+    $Preferences.encode(value, rw);
+    rw.end();
+  }
+
+  @override
+  Preferences decode(BytesReader r) => $Preferences.decode(RecordReader(r));
 }

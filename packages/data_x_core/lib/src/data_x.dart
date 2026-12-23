@@ -7,12 +7,15 @@ import 'codec/bytes.dart';
 import 'codec/codec.dart';
 import 'codec/keys.dart';
 import 'codec/value.dart';
+import 'errors.dart';
 import 'native/native.dart';
 import 'native/ops.dart';
 import 'schema.dart';
 
 part 'box.dart';
 part 'cache.dart';
+part 'field_check.dart';
+part 'single_box.dart';
 part 'table.dart';
 
 /// Keys that changed in one collection after a commit; `keys == null` means the
@@ -129,11 +132,22 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   _WriteScope? _active;
   Future<void> _writeQueue = Future.value();
 
+  /// Whether this open raised the stored version (see [_checkFields]).
+  bool _upgrading = false;
+
+  /// Until `onUpgrade` is done: reconciles the tables whose new unique indexes
+  /// were created without uniqueness. Null outside an upgrade.
+  List<void Function()>? _deferredUnique;
+
   /// Opens (or creates) the database at [path].
   ///
   /// [schemas] are reconciled on open (collections and indexes created, changed
   /// indexes rebuilt); tables not listed are reconciled on first use. When the
-  /// stored [version] is lower, [onUpgrade] runs before the new version is stored.
+  /// stored [version] is lower, reconciling, [onUpgrade] and storing the new
+  /// version are one write transaction: when it fails, nothing is kept and the
+  /// next open runs it again. New unique indexes accept duplicates until
+  /// [onUpgrade] is done, so it can remove them. It cannot call [checkpoint]
+  /// or [compact].
   static Future<DataX> open(
     String path, {
     List<EntitySchema<Object?>> schemas = const [],
@@ -157,11 +171,16 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     final address = key != null && key.isPassphrase ? await Isolate.run(openIt) : openIt();
     final db = DataX._(NativeDatabase.fromAddress(address), path, durability);
     try {
-      final from = db._init(schemas, version);
-      if (from case final stored? when stored < version) {
-        await onUpgrade?.call(db, stored, version);
+      if (db._needsUpgrade(version)) {
+        await db.write(() async {
+          final from = db._beginUpgrade(version, schemas);
+          if (from != null) await onUpgrade?.call(db, from, version);
+          db._endUpgrade(version);
+        });
+      } else {
+        db._openTables(schemas);
+        db._storeVersion(version);
       }
-      db._storeVersion(version);
     } catch (_) {
       await db.close();
       rethrow;
@@ -191,11 +210,16 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     );
     final db = DataX._(native, path, durability);
     try {
-      final from = db._init(schemas, version);
-      if (from case final stored? when stored < version) {
-        onUpgrade?.call(db, stored, version);
+      if (db._needsUpgrade(version)) {
+        db.writeSync(() {
+          final from = db._beginUpgrade(version, schemas);
+          if (from != null) onUpgrade?.call(db, from, version);
+          db._endUpgrade(version);
+        });
+      } else {
+        db._openTables(schemas);
+        db._storeVersion(version);
       }
-      db._storeVersion(version);
     } catch (_) {
       db._closeNow();
       rethrow;
@@ -203,16 +227,51 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     return db;
   }
 
-  /// Returns the stored version (null for a new database).
-  int? _init(List<EntitySchema<Object?>> schemas, int version) {
+  /// Whether the stored version is older than [version] (false for a new database).
+  bool _needsUpgrade(int version) {
     if (version < 1) throw ArgumentError.value(version, 'version', 'must be >= 1');
-    final meta = box<String, Object?>(_metaBox);
-    final stored = meta.getSync(_versionKey) as int?;
-    if (stored != null && stored > version) {
-      throw StateError('data_x: database version $stored is newer than $version (downgrades are not supported)');
-    }
+    final stored = _storedVersion(version);
+    return stored != null && stored < version;
+  }
+
+  void _openTables(List<EntitySchema<Object?>> schemas) {
     for (final s in schemas) {
       s.withType(<X>(schema) => table<X>(schema));
+    }
+  }
+
+  /// First step of the upgrade's transaction: opens the tables, with new unique
+  /// indexes still accepting duplicates. Returns the version to upgrade from,
+  /// or null when another isolate that opened the file at the same time has
+  /// upgraded it already (so the version is read again here).
+  int? _beginUpgrade(int version, List<EntitySchema<Object?>> schemas) {
+    final stored = _storedVersion(version);
+    final from = stored == version ? null : stored;
+    if (from != null) {
+      _upgrading = true;
+      _deferredUnique = [];
+    }
+    _openTables(schemas);
+    return from;
+  }
+
+  /// Last step: makes the deferred indexes unique (throws when duplicates are
+  /// left, which rolls the whole upgrade back) and stores the version.
+  void _endUpgrade(int version) {
+    final deferred = _deferredUnique;
+    _deferredUnique = null;
+    deferred?.forEach((reconcile) => reconcile());
+    _storeVersion(version);
+  }
+
+  /// The stored version (null for a new database); throws when it is newer than [version].
+  int? _storedVersion(int version) {
+    final stored = box<String, Object?>(_metaBox).getSync(_versionKey) as int?;
+    if (stored != null && stored > version) {
+      throw UnsupportedVersionException(
+        -4,
+        'database version $stored is newer than $version (downgrades are not supported)',
+      );
     }
     return stored;
   }
@@ -247,6 +306,11 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     return b;
   }
 
+  /// The box [name] that holds one value without a key. Values use [codec] as
+  /// in [box].
+  SingleBox<V> singleBox<V extends Object>(String name, {DataXCodec<V>? codec}) =>
+      SingleBox<V>._(box<String, V>(name, codec: codec));
+
   /// The table of [schema]; reconciles its collection and indexes on first use.
   EntityTable<T> table<T>(EntitySchema<T> schema) {
     final existing = _tables[schema.name];
@@ -257,6 +321,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       return existing;
     }
     final t = EntityTable<T>._(this, schema, _reconcile(schema));
+    assert(_checkFields(schema));
     _tables[schema.name] = t;
     return t;
   }
@@ -483,7 +548,9 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   // ------------------------------------------------------------------------------
 
   /// Creates the collection, creates/drops/rebuilds indexes to match [schema];
-  /// returns index name → engine index id.
+  /// returns index name → engine index id. During an upgrade new unique indexes
+  /// are created non-unique (same id) and registered so; reconciling again
+  /// after `onUpgrade` finds the difference and rebuilds them as unique.
   Map<String, int> _reconcile<T>(EntitySchema<T> schema) {
     final regKey = 'idx:${schema.name}';
     final meta = box<String, Object?>(_metaBox);
@@ -496,6 +563,8 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     final batch = OpBatch();
     final rebuild = <String>{};
     final used = {for (final s in stored.values) s.id};
+    final deferUnique = _deferredUnique != null;
+    final deferred = <String>{};
 
     if (info == null) batch.openCollection(schema.name, .table);
     for (final MapEntry(key: name, value: s) in stored.entries) {
@@ -506,9 +575,17 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     }
     for (final def in schema.indexes) {
       final s = stored[def.name];
-      if (s != null && s.fingerprint == def.fingerprint && s.unique == def.unique && info?.indexes[s.id] == s.unique) {
+      final intact = s != null && s.fingerprint == def.fingerprint && info?.indexes[s.id] == s.unique;
+      if (intact && s.unique == def.unique) {
         ids[def.name] = s.id;
         continue;
+      }
+      if (deferUnique && def.unique) {
+        deferred.add(def.name);
+        if (intact) {
+          ids[def.name] = s.id; // an index that becomes unique serves as it is until then
+          continue;
+        }
       }
       final int id;
       if (s != null) {
@@ -518,14 +595,16 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
         id = _freeIndexId(used);
         used.add(id);
       }
-      batch.createIndex(schema.name, id, unique: def.unique);
+      batch.createIndex(schema.name, id, unique: def.unique && !deferred.contains(def.name));
       ids[def.name] = id;
       rebuild.add(def.name);
     }
+    if (deferred.isNotEmpty) _deferredUnique!.add(() => _reconcile(schema));
     if (batch.isEmpty) return ids;
 
     final registry = [
-      for (final def in schema.indexes) [def.name, ids[def.name], def.fingerprint, def.unique],
+      for (final def in schema.indexes)
+        [def.name, ids[def.name], def.fingerprint, def.unique && !deferred.contains(def.name)],
     ];
     writeSync(() {
       final changes = _ChangeSet();

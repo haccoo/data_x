@@ -103,6 +103,44 @@ void main() {
     expect(host.keys.containsKey('data_x/secret'), isFalse);
   });
 
+  test('a lost managed key is reported, never replaced', () async {
+    final db = _AppDatabase('lost', encryption: .managed);
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.close();
+    final key = host.keys.remove('data_x/lost')!;
+    final writes = host.writes;
+
+    for (var i = 0; i < 2; i++) {
+      await expectLater(db.open(), throwsA(isA<KeyLostException>()));
+      expect(db.isOpen, isFalse);
+    }
+    expect(host.writes, writes, reason: 'no new key is stored');
+
+    // The key came back (say, the keyring was locked): the data is still there.
+    host.keys['data_x/lost'] = key;
+    await db.open();
+    expect(db.settings.getSync('k'), 'v');
+    await db.close();
+
+    // Starting over is the app's decision.
+    host.keys.clear();
+    await expectLater(db.open(), throwsA(isA<KeyLostException>()));
+    await db.deleteDatabase();
+    await db.open();
+    expect(db.settings.getSync('k'), isNull);
+    expect(host.keys['data_x/lost'], hasLength(32));
+    await db.close();
+  });
+
+  test('a plain database opened as managed is not reported as a lost key', () async {
+    final plain = _AppDatabase('mixed', excludeFromBackup: true);
+    await plain.open();
+    await plain.close();
+    await expectLater(_AppDatabase('mixed', encryption: .managed).open(), throwsA(isA<DataXError>()));
+    expect(host.keys, isEmpty);
+  });
+
   test('your own key: nothing stored, backed-up directory, wrong key rejected', () async {
     final key = EncryptionKey.raw(Uint8List.fromList(List.generate(32, (i) => i)));
     var asked = 0;

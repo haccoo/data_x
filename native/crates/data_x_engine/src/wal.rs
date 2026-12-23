@@ -7,6 +7,8 @@
 //! ```
 //! `db_id` binds the WAL to its database file: a WAL left behind by another database
 //! (e.g. the file was deleted and recreated) is discarded instead of replayed.
+//! `magic`, `version`, `db_id` and `crc` keep their place in every version, so that
+//! a WAL of another version is refused instead of taken for a torn one.
 //! ```text
 //! frame  (32 B + PAGE_SIZE): page_id u32 | commit u32 | salt1 u32 | salt2 u32 | txn_id u64 | crc u32 | pad u32 | page
 //! ```
@@ -144,13 +146,17 @@ impl WalWriter {
     pub fn recover(file: &File, db_id: u64) -> Result<Recovered> {
         let len = file.metadata()?.len();
         let mut h = [0u8; WAL_HEADER];
-        let header_ok = len >= WAL_HEADER as u64
+        let intact = len >= WAL_HEADER as u64
             && pio::read_exact_at(file, &mut h, 0).is_ok()
             && &h[0..8] == WAL_MAGIC
-            && get_u32(&h, 8) == WAL_VERSION
-            && get_u32(&h, 12) as usize == PAGE_SIZE
             && get_u64(&h, 32) == db_id
             && get_u32(&h, 44) == header_crc(&h);
+        let version = get_u32(&h, 8);
+        if intact && version != WAL_VERSION {
+            // This database's own WAL: it may hold commits this version cannot read.
+            return Err(DxError::UnsupportedVersion(version));
+        }
+        let header_ok = intact && get_u32(&h, 12) as usize == PAGE_SIZE;
 
         if !header_ok {
             // Missing or torn header: a header is only rewritten after the main file

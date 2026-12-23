@@ -14,12 +14,15 @@ class const Todo({
   final bool done = false,
 }) extends Entity<int>;
 
+/// One object without a key: a plain class, no id.
+class const Settings({final bool darkMode = false, final String language = 'en'});
+
 /// The database: one getter per table or box.
 class AppDatabase(String directory) extends DataXContext {
   this : super(name: 'todos', directory: directory);
 
   EntityTable<Todo> get todos => table<Todo>();
-  Box<String, dynamic> get settings => box<String, dynamic>('settings');
+  SingleBox<Settings> get settings => singleBox<Settings>('settings');
 
   @override
   void configure(Indexes ix) {
@@ -46,9 +49,9 @@ Future<void> main() async {
   await db.todos.delete(milk.id);
   print('left: ${await db.todos.query().count()}'); // left: 1
 
-  // A box is a key-value map.
-  await db.settings.put('theme', 'dark');
-  print('theme: ${await db.settings.get('theme')}'); // theme: dark
+  // A single box holds one object.
+  await db.settings.put(const Settings(darkMode: true));
+  print('dark mode: ${(await db.settings.get())?.darkMode}'); // dark mode: true
 
   await db.close();
   dir.deleteSync(recursive: true);

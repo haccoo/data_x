@@ -106,6 +106,12 @@ final EntitySchema<BenchUser> _benchUserSchema = EntitySchema<BenchUser>(
   decode: (id, r) => $BenchUser.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[
+    FieldDef(12511, 'name', 'String'),
+    FieldDef(55616, 'email', 'String'),
+    FieldDef(26077, 'age', 'int'),
+    FieldDef(8118, 'tags', 'List<String>', hasDefault: true),
+  ],
   indexes: <IndexDef<BenchUser>>[
     IndexDef<BenchUser>(
       'email',
@@ -327,6 +333,7 @@ final EntitySchema<BenchBlob> _benchBlobSchema = EntitySchema<BenchBlob>(
   decode: (id, r) => $BenchBlob.decode(id as int, r),
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
+  fields: const <FieldDef>[FieldDef(15063, 'data', 'Uint8List')],
   indexes: <IndexDef<BenchBlob>>[],
   links: <LinkDef<BenchBlob>>[],
 );

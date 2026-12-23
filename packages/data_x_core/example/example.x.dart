@@ -14,7 +14,7 @@ const Object _dxUnset = Object();
 /// Schemas of [AppDatabase] (generated).
 final DataXSchemas _schemas = DataXSchemas(
   tables: <Type, EntitySchema<Object?>>{Todo: _todoSchema},
-  codecs: <Type, Object>{},
+  codecs: <Type, Object>{Settings: const _$SettingsCodec()},
 );
 
 // ---- Todo ----
@@ -80,6 +80,10 @@ final EntitySchema<Todo> _todoSchema = EntitySchema<Todo>(
   getId: (e) => e.id,
   withId: (e, id) => e.copyWith(id: id as int),
   immutable: true,
+  fields: const <FieldDef>[
+    FieldDef(11628, 'title', 'String'),
+    FieldDef(42626, 'done', 'bool', hasDefault: true),
+  ],
   indexes: <IndexDef<Todo>>[
     IndexDef<Todo>(
       'done',
@@ -150,4 +154,75 @@ extension TodoTable on EntityTable<Todo> {
   Future<int> deleteAll([Iterable<int>? ids]) => $dxDeleteAll(this, ids);
 
   int deleteAllSync([Iterable<int>? ids]) => $dxDeleteAllSync(this, ids);
+}
+
+// ---- Settings ----
+
+/// Record encoding of [Settings] (generated).
+abstract final class $Settings {
+  static void encode(Settings e, RecordWriter w) {
+    w.field(41688).writeBool(e.darkMode);
+    w.field(33172).writeString(e.language);
+  }
+
+  static Settings decode(RecordReader r) {
+    bool? _$darkMode;
+    String? _$language;
+    while (r.nextField()) {
+      switch (r.fieldId) {
+        case 41688:
+          _$darkMode = r.input.readBool();
+        case 33172:
+          _$language = r.input.readString();
+        default:
+          r.skip();
+      }
+    }
+    return Settings(
+      darkMode: _$darkMode ?? false,
+      language: _$language ?? 'en',
+    );
+  }
+}
+
+/// `copyWith` of [Settings]: unnamed fields keep their value; nullable fields can be set to null.
+abstract interface class SettingsCopyWith {
+  Settings call({bool darkMode, String language});
+}
+
+final class _SettingsCopyWith implements SettingsCopyWith {
+  const _SettingsCopyWith(this._v);
+
+  final Settings _v;
+
+  @override
+  Settings call({
+    Object? darkMode = _dxUnset,
+    Object? language = _dxUnset,
+  }) => Settings(
+    darkMode: identical(darkMode, _dxUnset) ? _v.darkMode : darkMode as bool,
+    language: identical(language, _dxUnset) ? _v.language : language as String,
+  );
+}
+
+extension SettingsCopyWithExtension on Settings {
+  SettingsCopyWith get copyWith => _SettingsCopyWith(this);
+}
+
+/// Box value codec of [Settings] (generated).
+final class _$SettingsCodec extends $DxCodec<Settings> {
+  const _$SettingsCodec();
+
+  @override
+  void encode(Settings value, BytesWriter w) {
+    final rw = RecordWriter(w);
+    $Settings.encode(value, rw);
+    rw.end();
+  }
+
+  @override
+  Settings decode(BytesReader r) => $Settings.decode(RecordReader(r));
+
+  @override
+  bool get immutable => true;
 }
