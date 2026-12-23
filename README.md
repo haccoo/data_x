@@ -174,15 +174,15 @@ dart pub add data_x_core dev:data_x_generator dev:build_runner
 <!-- /only -->
 
 <!-- add: generator
-Requirements: Dart `^3.14.3`.
+Requirements: Dart `^3.14.0`.
 -->
 
 <!-- only: flutter -->
-Requirements: Dart `^3.14.3`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24. Prebuilt engines ship for iOS, Android and macOS; Linux and Windows follow in a later version.
+Requirements: Dart `^3.14.0`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24. Prebuilt engines ship for iOS, Android, macOS, Linux and Windows.
 <!-- /only -->
 
 <!-- add: core
-Requirements: Dart `^3.14.3`. Prebuilt engines ship for macOS, iOS and Android; Linux and Windows follow in a later version. In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead: the same API, plus the app's directories, secure key storage and lifecycle handling.
+Requirements: Dart `^3.14.0`. Prebuilt engines ship for macOS, Linux, Windows, iOS and Android. In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead: the same API, plus the app's directories, secure key storage and lifecycle handling.
 -->
 
 ### 1. Define entities
@@ -466,14 +466,14 @@ With `manageLifecycle: true` (the default in Flutter), data_x checkpoints when t
 
 ## Platforms
 
-| Platform | Engine | Secure key storage | Status |
-|---|---|---|---|
-| iOS 15+ | native asset | Keychain | verified (simulator) |
-| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore | verified (emulator) |
-| macOS 12+ | native asset | Keychain | verified |
-| Linux | native asset | libsecret | engine compiles; app not yet verified |
-| Windows | native asset | DPAPI | engine compiles; app not yet verified |
-| Pure Dart (CLI, server, tests) | native asset | caller passes the key | verified |
+| Platform | Engine | Secure key storage |
+|---|---|---|
+| iOS 15+ | native asset | Keychain |
+| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore |
+| macOS 12+ | native asset | Keychain |
+| Linux | native asset | libsecret |
+| Windows | native asset | DPAPI |
+| Pure Dart (CLI, server, tests) | native asset | caller passes the key |
 
 Platform code uses Swift Package Manager on iOS and macOS and the current Flutter template defaults on Android.
 

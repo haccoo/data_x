@@ -1,0 +1,75 @@
+# Builds the prebuilt Linux and Windows engines for the version in the tree.
+# Run it by hand (Actions → Engines → Run workflow), download the "engines"
+# artifact, unzip it and take it over with
+#   dart run tool/release.dart import <folder>
+# Apple and Android engines are built on a Mac with `release.dart build`.
+name: Engines
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.3
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so that the engine runs on older systems too (glibc).
+          - { name: linux, os: ubuntu-22.04, targets: linux-x64 linux-arm64 }
+          - { name: windows, os: windows-latest, targets: windows-x64 windows-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable
+      - name: Cross linker
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          fi
+      - run: flutter pub get
+      - run: dart run tool/release.dart build ${{ matrix.targets }}
+      - name: Collect
+        run: |
+          mkdir out
+          for t in ${{ matrix.targets }}; do cp -R "packages/data_x_core/native/$t" out/; done
+          cp packages/data_x_core/native/checksums.json "out/checksums-${{ matrix.name }}.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines-${{ matrix.name }}
+          path: out
+          if-no-files-found: error
+
+  bundle:
+    name: engines
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: engines-*
+          path: engines
+          merge-multiple: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines
+          path: engines
+          if-no-files-found: error

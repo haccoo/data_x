@@ -1,10 +1,21 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="96">
+  <img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/brand/mark.svg" alt="data_x" width="96">
 </p>
 
 # Changelog
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
+
+## Unreleased
+
+### Engine
+- Prebuilt engines ship for Linux and Windows too (x64 and arm64), so apps build there without Rust.
+
+### Tooling and docs
+- The packages link to their source and issue tracker on GitHub, which moved to `haccoo/data_x`, and list their topics on pub.dev.
+- `SECURITY.md` explains how to report a vulnerability privately.
+- The README names the Dart version the packages need: 3.14.0 or later.
+- Every change is tested on Linux, Windows and macOS with GitHub Actions, which also build the Linux and Windows engines.
 
 ## 0.1.4 - 2026-12-23
 
@@ -34,4 +45,4 @@ All notable changes to data_x. The Dart packages and the Rust engine share one v
 
 ## 0.1.0 - 2026-12-21
 
-**First beta release.** See the [README](https://github.com/hakanberkbalcilar/data_x#readme) for what data_x does. The public API may still change before 1.0.
+**First beta release.** See the [README](https://github.com/haccoo/data_x#readme) for what data_x does. The public API may still change before 1.0.

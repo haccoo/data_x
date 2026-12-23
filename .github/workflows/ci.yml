@@ -1,0 +1,93 @@
+# Tests on Linux, Windows and macOS for every push and pull request.
+# Only GitHub's own actions are used; Flutter is cloned at a fixed tag.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.3
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  engine:
+    name: Engine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+        working-directory: native
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: native
+      - run: cargo test --locked --release
+        working-directory: native
+
+  flutter:
+    name: Dart and Flutter (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, device: linux }
+          - { os: windows-latest, device: windows }
+          - { os: macos-latest, device: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
+            gnome-keyring dbus-x11 xvfb
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          fi
+      - run: flutter --version && flutter pub get
+      - name: Format
+        if: runner.os == 'Linux'
+        run: dart format --output=none --set-exit-if-changed packages tool
+      - name: Analyze
+        if: runner.os == 'Linux'
+        run: dart run melos run analyze && dart analyze --fatal-infos tool
+      - run: dart run melos run test
+      - name: Example app tests
+        run: flutter pub get && flutter analyze --fatal-infos && flutter test
+        working-directory: packages/data_x_flutter/example
+      # Builds the app with the plugin and runs it: directories, stored keys, encrypted file.
+      - name: Key storage on ${{ matrix.device }}
+        if: runner.os != 'Linux'
+        run: flutter test integration_test/key_storage_test.dart -d ${{ matrix.device }}
+        working-directory: packages/data_x_flutter/example
+      - name: Key storage on linux
+        if: runner.os == 'Linux'
+        run: bash ../../../tool/linux_key_storage_test.sh
+        working-directory: packages/data_x_flutter/example

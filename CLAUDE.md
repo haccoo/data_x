@@ -19,6 +19,8 @@ Targets: Android, iOS, macOS, Linux, Windows (Flutter) and pure Dart (CLI/server
 data_x/
 ├─ CLAUDE.md                 ← this file
 ├─ README.md / CHANGELOG.md  ← both kept by hand at the root (see §7); packages get copies from the release tool
+├─ SECURITY.md               ← how to report a vulnerability (private advisory)
+├─ .github/workflows/        ← ci.yml (tests on Linux, Windows, macOS), engines.yml (prebuilt Linux/Windows engines)
 ├─ assets/brand/             ← logo: mark.svg, logo-light.svg, logo-dark.svg
 ├─ assets/benchmark/         ← results.json (the run the README shows) + the charts drawn from it (light and dark SVG)
 ├─ pubspec.yaml              ← Dart workspace + melos scripts
@@ -86,7 +88,9 @@ Rules:
 - **Which binary:** in a repository checkout (Rust sources at `../../native`) the hook always builds from source, so a stale prebuilt never hides a Rust change. Without sources (the published package) it uses `native/<os>-<arch>[-sim]/<lib>`, which must match both the SHA-256 and the package version in `native/checksums.json` (`{"version": ..., "files": {...}}`), or the build fails. User define `prebuilt: true|false` forces either path.
 - Prebuilt engines are gitignored and shipped by `dart pub publish` (`packages/data_x_core/.pubignore` replaces `.gitignore` there); `checksums.json` is committed. Minimum OS of prebuilts: iOS 15.0, macOS 12.0, Android API 24.
 - **Versions move together:** all pubspecs, the Cargo workspace and `data_x_core/lib/src/version.dart` carry one version; opening a database refuses an engine whose `dx_version()` differs from `dataXVersion`.
-- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `changelog <x.y.z>` (dates the `## Unreleased` section of the root CHANGELOG.md and copies the file into every package), `readme` (writes every package's README.md from the root README.md, per package (see §7 README) and adapted for pub.dev: badge logo instead of the `<picture>` one, light benchmark charts, plain bold instead of GitHub math, absolute GitHub links), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
+- **Release tool** (`dart run tool/release.dart …`): `version <x.y.z>`, `bindings` (cbindgen + ffigen), `build [targets|all]` (what the host can build: Apple + Android on macOS, Linux/Windows + Android on those hosts; run per host, checksums merge per version), `import <folder>` (takes over the engines the Engines workflow built, after checking version and SHA-256), `changelog <x.y.z>` (dates the `## Unreleased` section of the root CHANGELOG.md and copies the file into every package), `readme` (writes every package's README.md from the root README.md, per package (see §7 README) and adapted for pub.dev: badge logo instead of the `<picture>` one, light benchmark charts, plain bold instead of GitHub math, absolute GitHub links), `check` (fmt, clippy, cargo test, analyze, all tests), `release <x.y.z>` (everything, then commit `Release x.y.z` and tag `vx.y.z`; never pushes). `--dry-run` prints without changing anything.
+- **GitHub Actions** use only GitHub's own actions (`actions/*`) and standard runners (free for this public repository); Flutter is cloned at the tag in `FLUTTER_VERSION`, which moves with the minimum Flutter version. `ci.yml` runs on every push to `main` and every pull request: engine tests and clippy, Dart and Flutter tests, and `example/integration_test/key_storage_test.dart` in the real app on Linux (`tool/linux_key_storage_test.sh`: virtual display + throwaway keyring), Windows and macOS. `engines.yml` is started by hand after the version bump is pushed; Linux engines are built on the oldest supported Ubuntu for glibc compatibility.
+- **Release order:** `version` → `build` on the Mac → push → run Engines, `import` its artifact → `changelog`, `readme`, commit, tag → push → publish `data_x_core`, then `data_x_generator` and `data_x_flutter`.
 - iOS/macOS: **Swift Package Manager only** for any platform code in `data_x_flutter`. Android: use the defaults of the current Flutter template (compile/target/min SDK via `flutter.*`, AGP, Kotlin, Gradle wrapper).
 - Pigeon (not MethodChannel) for the few platform calls we need: app directories, secure key storage (Keychain/Keystore/libsecret/DPAPI), iOS file protection, backup exclusion. The engine never goes through the plugin: it is a native asset of data_x_core.
 - `data_x_flutter` platform code follows the current `flutter create --template=plugin` output: `darwin/data_x_flutter/Package.swift` (iOS 15 / macOS 12, depends on `FlutterFramework`, no podspec), Android `build.gradle.kts` as the template writes it, CMake on Linux/Windows. System libraries: Linux needs `libsecret-1` (build machines: `libsecret-1-dev`), Windows links `crypt32`/`shell32`/`ole32`.
@@ -140,7 +144,7 @@ The public API shape is the user's design: change it only after asking about tha
 ## 7. Coding rules
 
 ### Dart
-- Dart `^3.14.3`, Flutter `>=3.50.3` (Flutter 3.50.3 ships Dart 3.14.3).
+- Dart `^3.14.0`, Flutter `>=3.50.3` (Flutter 3.50.3 ships Dart 3.14.3).
 - **Dot shorthands everywhere the type is known**: `mode: .full`, `return .empty();`, `switch (x) { .a => ... }`.
 - **A class with exactly one constructor must use a primary constructor**: `class Point(final int x, final int y);`, `class Box({required final String name}) { ... }`. Use a regular constructor only when a class needs more than one.
 - UI code imports `package:material_ui/material_ui.dart` / `package:cupertino_ui/cupertino_ui.dart`, never `package:flutter/material.dart` or `package:flutter/cupertino.dart` (deprecated since Flutter 3.47).
@@ -211,7 +215,7 @@ Update the checkboxes as work lands.
 - [ ] **Phase 2 — Encryption:** AES-256-GCM page cipher, Argon2id KDF, key check (done); rekey (pending).
 - [x] **Phase 3 — Dart API:** pure-Dart core on build hooks, `@Native` bindings, binary codec + generator rewrite, Table (indexes, links, queries, txns, watch, migrations), Box, data_x_flutter lifecycle glue, example app (iOS/macOS runners on SPM).
 - [x] **Phase 4 — Platforms:** `data_x_flutter` on SPM, Android template defaults, Pigeon key storage; verified end to end on iOS (simulator), Android (emulator) and macOS; engine `cargo check` passes for Linux/Windows (x86_64, arm64).
-- [ ] **Deferred — desktop verification:** build and run the example on Linux (libsecret) and Windows (DPAPI) hosts; plugin C++ there is written but not yet compiled.
+- [ ] **Desktop verification:** Linux done (app built and run on Ubuntu 24.04 arm64: engine, Dart and Flutter tests, stored keys through libsecret). Windows pending: the plugin C++ has not been compiled yet; the CI workflow does it on its first run.
 - [x] **Phase 5 — Release tool + benchmark:** `tool/release.dart`, prebuilt binaries + checksums (Apple + Android built; Linux/Windows come from those hosts), benchmark integration test (Hive CE, data_x Box, data_x Table and ObjectBox on a fixed list of metrics: times, peak memory growth, file sizes; a discarded warm-up pass first) with JSON/markdown output.
 
 ## 10. Known legacy (to be replaced, do not extend)

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
+  <img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
 </p>
 
 <p align="center"><strong>A fast, crash-safe NoSQL database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
@@ -34,7 +34,7 @@ Pure Dart (CLI tools, servers, tests):
 dart pub add data_x_core dev:data_x_generator dev:build_runner
 ```
 
-Requirements: Dart `^3.14.3`.
+Requirements: Dart `^3.14.0`.
 
 ### 1. Define entities
 
@@ -187,7 +187,7 @@ final cars = await db.cars
 
 ## License
 
-MIT. See [LICENSE](https://github.com/hakanberkbalcilar/data_x/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/haccoo/data_x/blob/main/LICENSE).
 
 ## A confession
 

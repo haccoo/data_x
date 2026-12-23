@@ -3,11 +3,11 @@ resolver = "3"
 members = ["crates/data_x_engine", "crates/data_x_ffi"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
-repository = "https://github.com/hakanberkbalcilar/data_x"
+repository = "https://github.com/haccoo/data_x"
 
 [workspace.dependencies]
 data_x_engine = { path = "crates/data_x_engine" }

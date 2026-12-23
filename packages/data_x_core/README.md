@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
+  <img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
 </p>
 
 <p align="center"><strong>A fast, crash-safe NoSQL database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
@@ -62,13 +62,13 @@ data_x is compared with **Hive CE** and **ObjectBox**, two popular local databas
 
 > Apple M4, 16 GB, macOS 27.3, Flutter 3.50.3, **profile mode**. Lower is better everywhere.
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/speed-light.svg" alt="Speed: batch write, open and read, random reads and individual writes for Hive CE, data_x Box, data_x Table and ObjectBox" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/speed-light.svg" alt="Speed: batch write, open and read, random reads and individual writes for Hive CE, data_x Box, data_x Table and ObjectBox" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/operations-light.svg" alt="Queries and updates: ids in order, unique lookups, range counts, update all, delete half and concurrent writes" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/operations-light.svg" alt="Queries and updates: ids in order, unique lookups, range counts, update all, delete half and concurrent writes" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/encryption-light.svg" alt="Encryption, large values and compaction times" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/encryption-light.svg" alt="Encryption, large values and compaction times" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/memory-light.svg" alt="Peak memory growth and file size" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/memory-light.svg" alt="Peak memory growth and file size" width="860">
 
 <details>
 <summary><strong>Exact numbers as tables</strong></summary>
@@ -140,7 +140,7 @@ Pure Dart (CLI tools, servers, tests):
 dart pub add data_x_core dev:data_x_generator dev:build_runner
 ```
 
-Requirements: Dart `^3.14.3`. Prebuilt engines ship for macOS, iOS and Android; Linux and Windows follow in a later version. In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead: the same API, plus the app's directories, secure key storage and lifecycle handling.
+Requirements: Dart `^3.14.0`. Prebuilt engines ship for macOS, Linux, Windows, iOS and Android. In a Flutter app, use [`data_x_flutter`](https://pub.dev/packages/data_x_flutter) instead: the same API, plus the app's directories, secure key storage and lifecycle handling.
 
 ### 1. Define entities
 
@@ -406,7 +406,7 @@ Dart (Table / Box API) ──FFI──► data_x_ffi (C ABI) ──► Database
 
 ## License
 
-MIT. See [LICENSE](https://github.com/hakanberkbalcilar/data_x/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/haccoo/data_x/blob/main/LICENSE).
 
 ## A confession
 

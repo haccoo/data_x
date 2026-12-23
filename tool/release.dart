@@ -3,6 +3,7 @@
 //   dart run tool/release.dart version <x.y.z>     set the version everywhere
 //   dart run tool/release.dart bindings            regenerate data_x.h and the Dart bindings
 //   dart run tool/release.dart build [targets]     build prebuilt engines + checksums.json
+//   dart run tool/release.dart import <folder>     take over engines built by the Engines workflow
 //   dart run tool/release.dart changelog <x.y.z>   date the Unreleased CHANGELOG section, copy it to the packages
 //   dart run tool/release.dart readme              write each package's README from README.md, for pub.dev
 //   dart run tool/release.dart check               fmt, clippy, cargo test, analyze, tests
@@ -10,7 +11,8 @@
 //
 // `build` without targets builds what this host can: Apple + Android on macOS,
 // Linux + Android on Linux, Windows + Android on Windows. Run it on each host
-// for the same version; checksums.json is merged. Targets are folder names
+// for the same version (or `import` what GitHub Actions built); checksums.json
+// is merged. Targets are folder names
 // (`macos-arm64`, `ios-arm64-sim`, ...) or `all`.
 //
 // Flags: --dry-run (print, change nothing), --no-tag (release: skip commit+tag).
@@ -30,7 +32,8 @@ final _root = Directory.fromUri(Platform.script.resolve('..')).absolute.path.rep
 String _p(String relative) => '$_root/$relative';
 
 const _packages = ['data_x_core', 'data_x_generator', 'data_x_flutter'];
-const _usage = 'usage: dart run tool/release.dart <version|bindings|build|changelog|readme|check|release> [args]';
+const _usage =
+    'usage: dart run tool/release.dart <version|bindings|build|import|changelog|readme|check|release> [args]';
 
 late final bool _dryRun;
 
@@ -50,6 +53,9 @@ Future<void> main(List<String> args) async {
         await bindings();
       case 'build':
         await buildEngines(params);
+      case 'import':
+        if (params.length != 1) _fail('expected the folder with the unzipped engines');
+        importEngines(params.single);
       case 'changelog':
         await changelog(_versionArg(params));
       case 'readme':
@@ -111,12 +117,7 @@ Future<void> buildEngines(List<String> names) async {
   final cargo = _cargo();
   final targetDir = _p('native/target');
 
-  final sumsFile = File(_p('packages/data_x_core/native/checksums.json'));
-  final previous = sumsFile.existsSync()
-      ? jsonDecode(sumsFile.readAsStringSync()) as Map<String, Object?>
-      : const <String, Object?>{};
-  // A new version starts a fresh set: never mix binaries of two versions.
-  final files = <String, Object?>{if (previous['version'] == version) ...?(previous['files'] as Map<String, Object?>?)};
+  final files = _checksums(version);
 
   final installed = (await _output(_rustup(), [
     'target',
@@ -145,9 +146,61 @@ Future<void> buildEngines(List<String> names) async {
     _log('  ${t.prebuilt}  ${(dest.lengthSync() / 1024).toStringAsFixed(0)} KiB');
   }
   if (_dryRun) return;
+  _writeChecksums(version, files);
+}
+
+/// Copies the engines in [folder] (the unzipped `engines` artifact of the
+/// Engines workflow: `<target>/<lib>` plus `checksums-*.json`) next to the ones
+/// built here, after checking their version and SHA-256.
+void importEngines(String folder) {
+  final version = _currentVersion();
+  final sources = [
+    for (final f in Directory(folder).listSync().whereType<File>())
+      if (RegExp(r'checksums[^/\\]*\.json$').hasMatch(f.path)) f,
+  ];
+  if (sources.isEmpty) _fail('no checksums*.json in $folder');
+  final found = <String, List<int>>{};
+  final files = _checksums(version);
+  for (final source in sources) {
+    final json = jsonDecode(source.readAsStringSync()) as Map<String, Object?>;
+    if (json['version'] != version) _fail('${source.path} is for ${json['version']}, this tree is $version');
+    for (final MapEntry(key: path, value: sum) in (json['files']! as Map<String, Object?>).entries) {
+      final lib = File('$folder/$path');
+      // checksums.json of the build host also lists committed engines it did not build.
+      if (!lib.existsSync() || !nativeTargets.any((t) => t.prebuilt == path)) continue;
+      final bytes = lib.readAsBytesSync();
+      if (sha256.convert(bytes).toString() != sum) _fail('checksum mismatch for $path');
+      found[path] = bytes;
+      files[path] = sum;
+    }
+  }
+  if (found.isEmpty) _fail('no engines in $folder');
+  for (final MapEntry(key: path, value: bytes) in found.entries) {
+    _log('  $path  ${(bytes.length / 1024).toStringAsFixed(0)} KiB');
+    if (_dryRun) continue;
+    File(_p('packages/data_x_core/native/$path'))
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(bytes);
+  }
+  if (!_dryRun) _writeChecksums(version, files);
+}
+
+File get _checksumsFile => File(_p('packages/data_x_core/native/checksums.json'));
+
+/// The recorded checksums for [version]. A new version starts a fresh set:
+/// never mix binaries of two versions.
+Map<String, Object?> _checksums(String version) {
+  if (!_checksumsFile.existsSync()) return {};
+  final json = jsonDecode(_checksumsFile.readAsStringSync()) as Map<String, Object?>;
+  return {if (json['version'] == version) ...?(json['files'] as Map<String, Object?>?)};
+}
+
+void _writeChecksums(String version, Map<String, Object?> files) {
   final sorted = {for (final k in files.keys.toList()..sort()) k: files[k]};
-  sumsFile.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert({'version': version, 'files': sorted})}\n');
-  _log('wrote ${sumsFile.path.substring(_root.length + 1)} (${sorted.length} binaries)');
+  _checksumsFile.writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert({'version': version, 'files': sorted})}\n',
+  );
+  _log('wrote packages/data_x_core/native/checksums.json (${sorted.length} binaries)');
 }
 
 /// Turns the `## Unreleased` section of the root CHANGELOG.md (kept by hand:
@@ -175,8 +228,8 @@ Future<void> changelog(String version) async {
   }
 }
 
-const _repo = 'https://github.com/hakanberkbalcilar/data_x';
-const _raw = 'https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main';
+const _repo = 'https://github.com/haccoo/data_x';
+const _raw = 'https://raw.githubusercontent.com/haccoo/data_x/main';
 
 /// Which `## ` sections of the root README each package page shows: `keep`
 /// lists them (new sections stay out), `drop` names the ones left out (new

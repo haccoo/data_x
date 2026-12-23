@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
+  <img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/brand/mark.svg" alt="data_x" width="120">
 </p>
 
 <p align="center"><strong>A fast, crash-safe NoSQL database for Flutter and Dart, with a storage engine written in Rust.</strong></p>
@@ -64,13 +64,13 @@ data_x is compared with **Hive CE** and **ObjectBox**, two popular local databas
 
 > Apple M4, 16 GB, macOS 27.3, Flutter 3.50.3, **profile mode**. Lower is better everywhere.
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/speed-light.svg" alt="Speed: batch write, open and read, random reads and individual writes for Hive CE, data_x Box, data_x Table and ObjectBox" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/speed-light.svg" alt="Speed: batch write, open and read, random reads and individual writes for Hive CE, data_x Box, data_x Table and ObjectBox" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/operations-light.svg" alt="Queries and updates: ids in order, unique lookups, range counts, update all, delete half and concurrent writes" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/operations-light.svg" alt="Queries and updates: ids in order, unique lookups, range counts, update all, delete half and concurrent writes" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/encryption-light.svg" alt="Encryption, large values and compaction times" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/encryption-light.svg" alt="Encryption, large values and compaction times" width="860">
 
-<img src="https://raw.githubusercontent.com/hakanberkbalcilar/data_x/main/assets/benchmark/memory-light.svg" alt="Peak memory growth and file size" width="860">
+<img src="https://raw.githubusercontent.com/haccoo/data_x/main/assets/benchmark/memory-light.svg" alt="Peak memory growth and file size" width="860">
 
 <details>
 <summary><strong>Exact numbers as tables</strong></summary>
@@ -142,7 +142,7 @@ Flutter apps:
 flutter pub add data_x_flutter dev:data_x_generator dev:build_runner
 ```
 
-Requirements: Dart `^3.14.3`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24. Prebuilt engines ship for iOS, Android and macOS; Linux and Windows follow in a later version.
+Requirements: Dart `^3.14.0`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 24. Prebuilt engines ship for iOS, Android, macOS, Linux and Windows.
 
 ### 1. Define entities
 
@@ -404,14 +404,14 @@ With `manageLifecycle: true` (the default in Flutter), data_x checkpoints when t
 
 ## Platforms
 
-| Platform | Engine | Secure key storage | Status |
-|---|---|---|---|
-| iOS 15+ | native asset | Keychain | verified (simulator) |
-| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore | verified (emulator) |
-| macOS 12+ | native asset | Keychain | verified |
-| Linux | native asset | libsecret | engine compiles; app not yet verified |
-| Windows | native asset | DPAPI | engine compiles; app not yet verified |
-| Pure Dart (CLI, server, tests) | native asset | caller passes the key | verified |
+| Platform | Engine | Secure key storage |
+|---|---|---|
+| iOS 15+ | native asset | Keychain |
+| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore |
+| macOS 12+ | native asset | Keychain |
+| Linux | native asset | libsecret |
+| Windows | native asset | DPAPI |
+| Pure Dart (CLI, server, tests) | native asset | caller passes the key |
 
 Platform code uses Swift Package Manager on iOS and macOS and the current Flutter template defaults on Android.
 
@@ -434,7 +434,7 @@ Dart (Table / Box API) ──FFI──► data_x_ffi (C ABI) ──► Database
 
 ## Example app
 
-[`packages/data_x_flutter/example`](https://github.com/hakanberkbalcilar/data_x/blob/main/packages/data_x_flutter/example) is a scenario app. Each screen shows the code it runs:
+[`packages/data_x_flutter/example`](https://github.com/haccoo/data_x/blob/main/packages/data_x_flutter/example) is a scenario app. Each screen shows the code it runs:
 
 | Scenario | What it shows |
 |---|---|
@@ -452,7 +452,7 @@ flutter run
 
 ## License
 
-MIT. See [LICENSE](https://github.com/hakanberkbalcilar/data_x/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/haccoo/data_x/blob/main/LICENSE).
 
 ## A confession
 
