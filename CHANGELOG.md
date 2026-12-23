@@ -6,7 +6,7 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.1.5 - 2026-12-23
 
 ### Engine
 - Prebuilt engines ship for Linux and Windows too (x64 and arm64), so apps build there without Rust.
@@ -16,7 +16,7 @@ All notable changes to data_x. The Dart packages and the Rust engine share one v
 - `SECURITY.md` explains how to report a vulnerability privately.
 - The README says plainly that the Android engine supports devices with 16 KB memory pages.
 - The README names the Dart version the packages need: 3.14.0 or later.
-- Every change is tested on Linux, Windows and macOS with GitHub Actions, which also build the Linux and Windows engines.
+- Every change is tested on Linux and Windows with GitHub Actions, which also build the Linux and Windows engines.
 
 ## 0.1.4 - 2026-12-23
 

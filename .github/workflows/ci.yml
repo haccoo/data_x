@@ -1,4 +1,5 @@
-# Tests on Linux, Windows and macOS for every push and pull request.
+# Tests on Linux and Windows for every push and pull request. macOS is tested on
+# the development Mac: GitHub's macOS runners were not available to this repository.
 # Only GitHub's own actions are used; Flutter is cloned at a fixed tag.
 name: CI
 
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -48,10 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, device: linux }
-          - { os: windows-latest, device: windows }
-          - { os: macos-latest, device: macos }
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -83,9 +81,9 @@ jobs:
         run: flutter pub get && flutter analyze --fatal-infos && flutter test
         working-directory: packages/data_x_flutter/example
       # Builds the app with the plugin and runs it: directories, stored keys, encrypted file.
-      - name: Key storage on ${{ matrix.device }}
-        if: runner.os != 'Linux'
-        run: flutter test integration_test/key_storage_test.dart -d ${{ matrix.device }}
+      - name: Key storage on windows
+        if: runner.os == 'Windows'
+        run: flutter test integration_test/key_storage_test.dart -d windows
         working-directory: packages/data_x_flutter/example
       - name: Key storage on linux
         if: runner.os == 'Linux'
