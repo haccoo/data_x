@@ -14,6 +14,7 @@ All notable changes to data_x. The Dart packages and the Rust engine share one v
 ### Tooling and docs
 - The packages link to their source and issue tracker on GitHub, which moved to `haccoo/data_x`, and list their topics on pub.dev.
 - `SECURITY.md` explains how to report a vulnerability privately.
+- The README says plainly that the Android engine supports devices with 16 KB memory pages.
 - The README names the Dart version the packages need: 3.14.0 or later.
 - Every change is tested on Linux, Windows and macOS with GitHub Actions, which also build the Linux and Windows engines.
 

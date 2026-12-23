@@ -469,7 +469,7 @@ With `manageLifecycle: true` (the default in Flutter), data_x checkpoints when t
 | Platform | Engine | Secure key storage |
 |---|---|---|
 | iOS 15+ | native asset | Keychain |
-| Android API 24+ | native asset, 16 KiB page aligned | Android Keystore |
+| Android API 24+ | native asset (supports 16 KB page devices) | Android Keystore |
 | macOS 12+ | native asset | Keychain |
 | Linux | native asset | libsecret |
 | Windows | native asset | DPAPI |
