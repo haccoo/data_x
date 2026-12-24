@@ -6,7 +6,7 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.3.0 - 2026-12-24
 
 ### Dart
 - `db.cars.update(id, (car) => car.copyWith(...))` changes the stored record in one transaction, so changes made at the same time are all kept. Returns the new record, or null when there is none. Run `build_runner` again to get it.
