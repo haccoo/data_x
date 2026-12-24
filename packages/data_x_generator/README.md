@@ -111,7 +111,8 @@ await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
 
 ```dart
 final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021)); // returns it with its id
-await db.cars.put(car.copyWith(color: 'red')); // same id: updates it
+await db.cars.put(car.copyWith(year: 2022));   // same id: replaces the stored one
+await db.cars.update(car.id, (c) => c.copyWith(color: 'red')); // changes the stored one; null if there is none
 
 final same = await db.cars.query().getById(car.id);
 final all = await db.cars.query().get();
@@ -133,6 +134,8 @@ final cars = await db.cars
 
 - Index conditions are generated per index: `xEqualTo`, `xBetween`, `xGreaterThan`, `xLessThan`, `xAny`, `xStartsWith`, `xIsNull`, `xElement…` for list fields, and `idEqualTo`/`idBetween`/… on the primary key.
 - `putAll([...])` and `deleteAll([ids])` write many records in one go.
+- `put` writes the whole record. If your copy may be old, use `update`: it gets the record as it is now, so a change made elsewhere in the meantime is kept.
+- `putIfAbsent(entity)` stores an entity only if its id is not taken yet and tells you which it was (`true` = stored), for example to count something once.
 - `limit` and `skip` are pushed down into the engine whenever nothing has to run in Dart.
 - Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
 - Reads, async ones too, run on the isolate that calls them: a few records take microseconds, but load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.

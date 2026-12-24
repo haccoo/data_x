@@ -144,6 +144,11 @@ extension CarQueryStart on Query<Car, QStart> {
 
   List<Car?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Car?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Car, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Car, QAfterWhere> idBetween(
@@ -182,8 +187,17 @@ extension CarNestedIncludes on Include<Car> {
   ]) => $dxIncludeAlso(this, $dxSpec(_carSchema.links[0], nested));
 }
 
-/// Typed deletes of [Car] (generated).
+/// Writes of [Car] by id (generated).
 extension CarTable on EntityTable<Car> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Car?> update(int id, Car Function(Car current) change) =>
+      $dxUpdate(this, id, change);
+
+  Car? updateSync(int id, Car Function(Car current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -407,6 +421,11 @@ extension PassengerQueryStart on Query<Passenger, QStart> {
   List<Passenger?> getByIdsSync(Iterable<int> ids) =>
       $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Passenger?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Passenger, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Passenger, QAfterWhere> idBetween(
@@ -508,8 +527,19 @@ extension PassengerNestedIncludes on Include<Passenger> {
   ]) => $dxIncludeAlso(this, $dxSpec(_passengerSchema.links[2], nested));
 }
 
-/// Typed deletes of [Passenger] (generated).
+/// Writes of [Passenger] by id (generated).
 extension PassengerTable on EntityTable<Passenger> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Passenger?> update(
+    int id,
+    Passenger Function(Passenger current) change,
+  ) => $dxUpdate(this, id, change);
+
+  Passenger? updateSync(int id, Passenger Function(Passenger current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -635,6 +665,11 @@ extension CountryQueryStart on Query<Country, QStart> {
 
   List<Country?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Country?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Country, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Country, QAfterWhere> idBetween(
@@ -675,8 +710,17 @@ extension CountryNestedIncludes on Include<Country> {
   ]) => $dxIncludeAlso(this, $dxSpec(_countrySchema.links[0], nested));
 }
 
-/// Typed deletes of [Country] (generated).
+/// Writes of [Country] by id (generated).
 extension CountryTable on EntityTable<Country> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Country?> update(int id, Country Function(Country current) change) =>
+      $dxUpdate(this, id, change);
+
+  Country? updateSync(int id, Country Function(Country current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -813,6 +857,11 @@ extension CityQueryStart on Query<City, QStart> {
 
   List<City?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<City?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<City, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<City, QAfterWhere> idBetween(
@@ -892,8 +941,17 @@ extension CityNestedIncludes on Include<City> {
   ]) => $dxIncludeAlso(this, $dxSpec(_citySchema.links[0], nested));
 }
 
-/// Typed deletes of [City] (generated).
+/// Writes of [City] by id (generated).
 extension CityTable on EntityTable<City> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<City?> update(int id, City Function(City current) change) =>
+      $dxUpdate(this, id, change);
+
+  City? updateSync(int id, City Function(City current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -989,6 +1047,11 @@ extension LicenseQueryStart on Query<License, QStart> {
 
   List<License?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<License?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<License, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<License, QAfterWhere> idBetween(
@@ -1013,8 +1076,17 @@ extension LicenseQueryStart on Query<License, QStart> {
       $dxWhereId(this, null, value, includeUpper: include);
 }
 
-/// Typed deletes of [License] (generated).
+/// Writes of [License] by id (generated).
 extension LicenseTable on EntityTable<License> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<License?> update(int id, License Function(License current) change) =>
+      $dxUpdate(this, id, change);
+
+  License? updateSync(int id, License Function(License current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -1183,6 +1255,11 @@ extension ProductQueryStart on Query<Product, QStart> {
       $dxGetByIdsSync(this, ids);
 
   List<Product?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
+
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Product?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
 
   Query<Product, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
@@ -1360,8 +1437,17 @@ extension ProductQueryStart on Query<Product, QStart> {
   }
 }
 
-/// Typed deletes of [Product] (generated).
+/// Writes of [Product] by id (generated).
 extension ProductTable on EntityTable<Product> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Product?> update(int id, Product Function(Product current) change) =>
+      $dxUpdate(this, id, change);
+
+  Product? updateSync(int id, Product Function(Product current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -1457,6 +1543,11 @@ extension AccountQueryStart on Query<Account, QStart> {
 
   List<Account?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Account?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Account, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Account, QAfterWhere> idBetween(
@@ -1481,8 +1572,17 @@ extension AccountQueryStart on Query<Account, QStart> {
       $dxWhereId(this, null, value, includeUpper: include);
 }
 
-/// Typed deletes of [Account] (generated).
+/// Writes of [Account] by id (generated).
 extension AccountTable on EntityTable<Account> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Account?> update(int id, Account Function(Account current) change) =>
+      $dxUpdate(this, id, change);
+
+  Account? updateSync(int id, Account Function(Account current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -1609,6 +1709,11 @@ extension TransferQueryStart on Query<Transfer, QStart> {
 
   List<Transfer?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Transfer?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Transfer, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Transfer, QAfterWhere> idBetween(
@@ -1674,8 +1779,19 @@ extension TransferQueryStart on Query<Transfer, QStart> {
       $dxWhereIndex(this, 'at', Bound.tagStart(3), Bound.tagEnd(3));
 }
 
-/// Typed deletes of [Transfer] (generated).
+/// Writes of [Transfer] by id (generated).
 extension TransferTable on EntityTable<Transfer> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Transfer?> update(
+    int id,
+    Transfer Function(Transfer current) change,
+  ) => $dxUpdate(this, id, change);
+
+  Transfer? updateSync(int id, Transfer Function(Transfer current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 

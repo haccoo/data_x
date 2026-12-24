@@ -361,6 +361,10 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
     b.writeln('  /// Entities for [ids] in order; null where missing.');
     b.writeln('  Future<List<$c?>> getByIds(Iterable<$id> ids) async => \$dxGetByIdsSync(this, ids);\n');
     b.writeln('  List<$c?> getByIdsSync(Iterable<$id> ids) => \$dxGetByIdsSync(this, ids);\n');
+    b.writeln('  /// Emits the entity [id] (null while there is none) now when [fireImmediately],');
+    b.writeln('  /// and again after every commit that wrote or deleted it.');
+    b.writeln('  Stream<$c?> watchById($id id, {bool fireImmediately = true}) =>');
+    b.writeln('      \$dxWatchById(this, id, fireImmediately: fireImmediately);\n');
     b.writeln('  $where idEqualTo($id id) => \$dxWhereId(this, id, id);\n');
     b.writeln('  $where idBetween($id lower, $id upper, {bool includeLower = true, bool includeUpper = true}) =>');
     b.writeln('      \$dxWhereId(this, lower, upper, includeLower: includeLower, includeUpper: includeUpper);\n');
@@ -434,8 +438,13 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
       b.writeln('}\n');
     }
 
-    b.writeln('/// Typed deletes of [$c] (generated).');
+    b.writeln('/// Writes of [$c] by id (generated).');
     b.writeln('extension ${c}Table on EntityTable<$c> {');
+    b.writeln('  /// Replaces the entity [id] with what [change] returns for the stored one, and');
+    b.writeln('  /// returns it; null (and [change] is not called) when there is none. Reading and');
+    b.writeln('  /// writing are one transaction: changes made at the same time are all kept.');
+    b.writeln('  Future<$c?> update($id id, $c Function($c current) change) => \$dxUpdate(this, id, change);\n');
+    b.writeln('  $c? updateSync($id id, $c Function($c current) change) => \$dxUpdateSync(this, id, change);\n');
     b.writeln('  /// Deletes the entity [id]; returns whether it existed.');
     b.writeln('  Future<bool> delete($id id) => \$dxDelete(this, id);\n');
     b.writeln('  bool deleteSync($id id) => \$dxDeleteSync(this, id);\n');

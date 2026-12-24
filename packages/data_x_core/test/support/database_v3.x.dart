@@ -141,6 +141,11 @@ extension UserQueryStart on Query<User, QStart> {
 
   List<User?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<User?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<User, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<User, QAfterWhere> idBetween(
@@ -263,8 +268,17 @@ extension UserQueryStart on Query<User, QStart> {
   }
 }
 
-/// Typed deletes of [User] (generated).
+/// Writes of [User] by id (generated).
 extension UserTable on EntityTable<User> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<User?> update(int id, User Function(User current) change) =>
+      $dxUpdate(this, id, change);
+
+  User? updateSync(int id, User Function(User current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 

@@ -6,6 +6,18 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## Unreleased
+
+### Dart
+- `db.cars.update(id, (car) => car.copyWith(...))` changes the stored record in one transaction, so changes made at the same time are all kept. Returns the new record, or null when there is none. Run `build_runner` again to get it.
+- `db.cars.query().watchById(id)` watches one record and emits null when it is deleted. Run `build_runner` again to get it.
+- `db.cars.putIfAbsent(car)` stores a record only when its id is not taken, and returns whether it did.
+- `db.write(..., durability: .full)` puts one important write, and all earlier ones, on disk before it returns, in a database that otherwise uses the faster `.normal`.
+- `DataX.changes` names the ids of records that got their id on insert; before, such an insert was reported as a change of the whole table.
+
+### Tooling and docs
+- The example app shows one product live and sells it with `update`.
+
 ## 0.2.1 - 2026-12-24
 
 ### Dart

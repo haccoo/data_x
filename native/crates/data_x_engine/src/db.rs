@@ -176,6 +176,8 @@ pub(crate) struct Shared {
     ckpt_pending: AtomicBool,
     /// Set after a failed fsync: durability can no longer be promised.
     pub poisoned: AtomicBool,
+    /// Successful WAL fsyncs since opening (diagnostics, tests).
+    pub wal_syncs: AtomicU64,
 }
 
 /// A handle to an open database. Cheap to clone; the files close when the last
@@ -270,6 +272,7 @@ impl Database {
             requested_at: AtomicU64::new(0),
             ckpt_pending: AtomicBool::new(false),
             poisoned: AtomicBool::new(false),
+            wal_syncs: AtomicU64::new(0),
             options,
         };
 
@@ -390,6 +393,11 @@ impl Database {
     /// Forces committed WAL frames to stable storage (group commit / `Normal` mode).
     pub fn sync(&self) -> Result<()> {
         self.shared.sync_wal()
+    }
+
+    /// How often the WAL was fsynced since opening (diagnostics, tests).
+    pub fn wal_syncs(&self) -> u64 {
+        self.shared.wal_syncs.load(Ordering::Relaxed)
     }
 
     /// Drops every cached page (OS memory warning).
@@ -582,6 +590,7 @@ impl Shared {
             self.poisoned.store(true, Ordering::Release);
             return Err(e.into());
         }
+        self.wal_syncs.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 

@@ -150,6 +150,11 @@ extension BenchUserQueryStart on Query<BenchUser, QStart> {
   List<BenchUser?> getByIdsSync(Iterable<int> ids) =>
       $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<BenchUser?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<BenchUser, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<BenchUser, QAfterWhere> idBetween(
@@ -266,8 +271,19 @@ extension BenchUserQueryStart on Query<BenchUser, QStart> {
       $dxWhereIndex(this, 'age', Bound.tagStart(3), Bound.tagEnd(3));
 }
 
-/// Typed deletes of [BenchUser] (generated).
+/// Writes of [BenchUser] by id (generated).
 extension BenchUserTable on EntityTable<BenchUser> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<BenchUser?> update(
+    int id,
+    BenchUser Function(BenchUser current) change,
+  ) => $dxUpdate(this, id, change);
+
+  BenchUser? updateSync(int id, BenchUser Function(BenchUser current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 
@@ -351,6 +367,11 @@ extension BenchBlobQueryStart on Query<BenchBlob, QStart> {
   List<BenchBlob?> getByIdsSync(Iterable<int> ids) =>
       $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<BenchBlob?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<BenchBlob, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<BenchBlob, QAfterWhere> idBetween(
@@ -375,8 +396,19 @@ extension BenchBlobQueryStart on Query<BenchBlob, QStart> {
       $dxWhereId(this, null, value, includeUpper: include);
 }
 
-/// Typed deletes of [BenchBlob] (generated).
+/// Writes of [BenchBlob] by id (generated).
 extension BenchBlobTable on EntityTable<BenchBlob> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<BenchBlob?> update(
+    int id,
+    BenchBlob Function(BenchBlob current) change,
+  ) => $dxUpdate(this, id, change);
+
+  BenchBlob? updateSync(int id, BenchBlob Function(BenchBlob current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 

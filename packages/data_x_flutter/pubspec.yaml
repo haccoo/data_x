@@ -1,6 +1,6 @@
 name: data_x_flutter
 description: "data_x for Flutter, a NoSQL database with a Rust engine: re-exports data_x_core and ties databases to the app lifecycle."
-version: 0.2.1
+version: 0.3.0
 homepage: "https://haccoo.dev"
 repository: "https://github.com/haccoo/data_x/tree/main/packages/data_x_flutter"
 issue_tracker: "https://github.com/haccoo/data_x/issues"
@@ -19,7 +19,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  data_x_core: ^0.2.1
+  data_x_core: ^0.3.0
   meta: ^1.19.0 # imported by the Pigeon-generated lib/src/messages.g.dart
 
 dev_dependencies:

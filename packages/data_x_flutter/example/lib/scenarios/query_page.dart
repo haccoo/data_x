@@ -124,6 +124,17 @@ class _QueryPageState extends State<QueryPage> {
     });
   }
 
+  /// Shows one product live; the list is read again afterwards.
+  Future<void> _open(Product p) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _ProductSheet(db, p.id),
+    );
+    if (mounted) await _run();
+  }
+
   void _update(VoidCallback change) {
     setState(change);
     _run();
@@ -138,7 +149,7 @@ class _QueryPageState extends State<QueryPage> {
         children: [
           const Explainer(
             'Stages are enforced by types: one index condition (engine) → filter() and sortBy() (Dart) '
-            '→ get / count / watch. Change the parts below; 240 products.',
+            '→ get / count / watch. Change the parts below; 240 products. Tap one to watch it.',
           ),
           const SizedBox(height: 12),
           CodeBlock(_code, caption: 'QUERY'),
@@ -179,7 +190,7 @@ class _QueryPageState extends State<QueryPage> {
           ]),
           const SizedBox(height: 8),
           const Divider(),
-          for (final p in rows) _ProductTile(p),
+          for (final p in rows) _ProductTile(p, onTap: () => _open(p)),
         ],
       ),
     );
@@ -233,7 +244,7 @@ class const _ChipRow(final List<Widget> children) extends StatelessWidget {
   );
 }
 
-class const _ProductTile(final Product p) extends StatelessWidget {
+class const _ProductTile(final Product p, {final VoidCallback? onTap}) extends StatelessWidget {
   static const _icons = {
     Category.laptop: Icons.laptop_mac,
     Category.phone: Icons.smartphone,
@@ -247,6 +258,7 @@ class const _ProductTile(final Product p) extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
       contentPadding: .zero,
+      onTap: onTap,
       leading: CircleAvatar(child: Icon(_icons[p.category], size: 20)),
       title: Text(p.name),
       subtitle: Text([p.category.name, if (p.tags.isNotEmpty) p.tags.join(' · ')].join('  ·  ')),
@@ -263,4 +275,37 @@ class const _ProductTile(final Product p) extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One product, live: `watchById` shows it, `update` changes the stored one.
+class const _ProductSheet(final Database db, final int id) extends StatelessWidget {
+  Future<void> _sell() => db.products.update(id, (p) => p.copyWith(stock: p.stock - 1));
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: const .fromLTRB(16, 0, 16, 16),
+      child: Live<Product?>(() => db.products.query().watchById(id), (context, product) {
+        if (product == null) return const SizedBox(height: 120);
+        return Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .stretch,
+          children: [
+            _ProductTile(product),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: product.stock == 0 ? null : _sell, child: const Text('Sell one')),
+            const SizedBox(height: 12),
+            CodeBlock(
+              'db.products.query().watchById($id).listen(...);\n\n'
+              'await db.products.update(\n'
+              '  $id,\n'
+              '  (p) => p.copyWith(stock: p.stock - 1),\n'
+              ');',
+              caption: 'CODE',
+            ),
+          ],
+        );
+      }),
+    ),
+  );
 }

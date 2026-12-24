@@ -246,6 +246,11 @@ external int dx_txn_id(ffi.Pointer<DxTxn> txn, ffi.Pointer<ffi.Uint64> out);
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>(isLeaf: true)
 external ffi.Pointer<ffi.Char> dx_version();
 
+/// Reports how often the WAL was fsynced since the database was opened
+/// (diagnostics: tests check that durable writes really reach the disk).
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<ffi.Uint64>)>()
+external int dx_wal_syncs(ffi.Pointer<DxDatabase> db, ffi.Pointer<ffi.Uint64> out);
+
 /// Applies a packed batch of write operations inside `txn` (see [`ops`]). The
 /// borrowed result holds one `u64` per operation.
 @ffi.Native<
@@ -267,12 +272,15 @@ external int dx_write(
 
 /// Queues a packed batch to run as one transaction on the engine's writer thread.
 /// Concurrent batches share fsyncs (group commit). The callback runs on the writer
-/// thread after the data is durable (per the database durability mode).
+/// thread after the data is durable (per the database durability mode). With
+/// `sync != 0` it is fsynced first in every mode, together with everything
+/// committed before it; an empty batch does only that.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<DxDatabase>,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
+    ffi.Uint8,
     ffi.Int64,
     ffi.Pointer<
       ffi.NativeFunction<
@@ -292,6 +300,7 @@ external int dx_write_async(
   ffi.Pointer<DxDatabase> db,
   ffi.Pointer<ffi.Uint8> ops,
   int ops_len,
+  int sync,
   int request_id,
   ffi.Pointer<
     ffi.NativeFunction<

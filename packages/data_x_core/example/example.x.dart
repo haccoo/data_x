@@ -111,6 +111,11 @@ extension TodoQueryStart on Query<Todo, QStart> {
 
   List<Todo?> getByIdsSync(Iterable<int> ids) => $dxGetByIdsSync(this, ids);
 
+  /// Emits the entity [id] (null while there is none) now when [fireImmediately],
+  /// and again after every commit that wrote or deleted it.
+  Stream<Todo?> watchById(int id, {bool fireImmediately = true}) =>
+      $dxWatchById(this, id, fireImmediately: fireImmediately);
+
   Query<Todo, QAfterWhere> idEqualTo(int id) => $dxWhereId(this, id, id);
 
   Query<Todo, QAfterWhere> idBetween(
@@ -142,8 +147,17 @@ extension TodoQueryStart on Query<Todo, QStart> {
       $dxWhereIndex(this, 'done', Bound.tagStart(1), Bound.tagEnd(2));
 }
 
-/// Typed deletes of [Todo] (generated).
+/// Writes of [Todo] by id (generated).
 extension TodoTable on EntityTable<Todo> {
+  /// Replaces the entity [id] with what [change] returns for the stored one, and
+  /// returns it; null (and [change] is not called) when there is none. Reading and
+  /// writing are one transaction: changes made at the same time are all kept.
+  Future<Todo?> update(int id, Todo Function(Todo current) change) =>
+      $dxUpdate(this, id, change);
+
+  Todo? updateSync(int id, Todo Function(Todo current) change) =>
+      $dxUpdateSync(this, id, change);
+
   /// Deletes the entity [id]; returns whether it existed.
   Future<bool> delete(int id) => $dxDelete(this, id);
 

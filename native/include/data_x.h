@@ -139,6 +139,10 @@ int32_t dx_checkpoint(struct DxDatabase *db, uint8_t wait, uint8_t *out_done);
 // Forces committed data to stable storage.
 int32_t dx_sync(struct DxDatabase *db);
 
+// Reports how often the WAL was fsynced since the database was opened
+// (diagnostics: tests check that durable writes really reach the disk).
+int32_t dx_wal_syncs(struct DxDatabase *db, uint64_t *out);
+
 // Drops cached pages (call on OS memory warnings).
 int32_t dx_release_memory(struct DxDatabase *db);
 
@@ -262,10 +266,13 @@ int32_t dx_write_now(struct DxDatabase *db,
 
 // Queues a packed batch to run as one transaction on the engine's writer thread.
 // Concurrent batches share fsyncs (group commit). The callback runs on the writer
-// thread after the data is durable (per the database durability mode).
+// thread after the data is durable (per the database durability mode). With
+// `sync != 0` it is fsynced first in every mode, together with everything
+// committed before it; an empty batch does only that.
 int32_t dx_write_async(struct DxDatabase *db,
                        const uint8_t *ops,
                        size_t ops_len,
+                       uint8_t sync,
                        int64_t request_id,
                        void (*callback)(int64_t request_id,
                                         int32_t status,

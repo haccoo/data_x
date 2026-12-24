@@ -4,7 +4,8 @@
 //! independent: one failing batch never affects another), committed without fsync.
 //! After draining whatever is queued, the thread issues a single fsync for the whole
 //! group, then completes every callback. Callbacks therefore fire only once the
-//! data is durable according to the database's durability mode.
+//! data is durable according to the database's durability mode, or on disk when
+//! the batch asked for that itself (`sync`).
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -18,6 +19,8 @@ const MAX_GROUP: usize = 256;
 
 struct Job {
     ops: Vec<u8>,
+    /// Fsync before the callback even when the database is `Normal`.
+    sync: bool,
     request_id: i64,
     callback: DxWriteCallback,
 }
@@ -82,6 +85,7 @@ impl AsyncWriter {
     pub fn submit(
         &self,
         ops: Vec<u8>,
+        sync: bool,
         request_id: i64,
         callback: DxWriteCallback,
     ) -> FfiResult<()> {
@@ -92,6 +96,7 @@ impl AsyncWriter {
         self.inflight.add();
         tx.send(Job {
             ops,
+            sync,
             request_id,
             callback,
         })
@@ -153,7 +158,6 @@ fn run(db: Database, rx: Receiver<Job>, inflight: &Inflight) {
         }
 
         let mut outcomes: Vec<Outcome> = Vec::with_capacity(group.len());
-        let mut committed = false;
         for job in &group {
             let r =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> FfiResult<Outcome> {
@@ -170,10 +174,7 @@ fn run(db: Database, rx: Receiver<Job>, inflight: &Inflight) {
                     })
                 }));
             match r {
-                Ok(Ok(o)) => {
-                    committed = true;
-                    outcomes.push(o);
-                }
+                Ok(Ok(o)) => outcomes.push(o),
                 Ok(Err(e)) => outcomes.push(Outcome::failed(e.code, e.msg.into_bytes())),
                 Err(_) => outcomes.push(Outcome::failed(
                     DX_ERR_PANIC,
@@ -183,14 +184,17 @@ fn run(db: Database, rx: Receiver<Job>, inflight: &Inflight) {
             inflight.done();
         }
 
-        if committed
-            && db.durability() == Durability::Full
+        let full = db.durability() == Durability::Full;
+        let must_sync = |job: &Job, o: &Outcome| o.status == DX_OK && (full || job.sync);
+        if group.iter().zip(&outcomes).any(|(j, o)| must_sync(j, o))
             && let Err(e) = db.sync()
         {
-            // Durability of this group is unknown: report every batch as failed.
+            // Unknown whether these are on disk: report them as failed.
             let msg = format!("fsync failed, outcome unknown: {e}");
-            for o in outcomes.iter_mut().filter(|o| o.status == DX_OK) {
-                *o = Outcome::failed(e.code(), msg.clone().into_bytes());
+            for (job, o) in group.iter().zip(outcomes.iter_mut()) {
+                if must_sync(job, o) {
+                    *o = Outcome::failed(e.code(), msg.clone().into_bytes());
+                }
             }
         }
 

@@ -238,10 +238,10 @@ abstract class DataXContext({
       dataX.singleBox<V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
 
   /// Runs [fn] in one write transaction (see [DataX.write]).
-  Future<R> write<R>(FutureOr<R> Function() fn) => dataX.write(fn);
+  Future<R> write<R>(FutureOr<R> Function() fn, {Durability? durability}) => dataX.write(fn, durability: durability);
 
   /// Synchronous [write] (see [DataX.writeSync]).
-  R writeSync<R>(R Function() fn) => dataX.writeSync(fn);
+  R writeSync<R>(R Function() fn, {Durability? durability}) => dataX.writeSync(fn, durability: durability);
 
   /// Waits for a running [open] and for pending writes, then closes. [open] may
   /// be called again. Not inside [write] or [onUpgrade].

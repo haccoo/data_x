@@ -275,7 +275,8 @@ await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
 
 ```dart
 final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021)); // returns it with its id
-await db.cars.put(car.copyWith(color: 'red')); // same id: updates it
+await db.cars.put(car.copyWith(year: 2022));   // same id: replaces the stored one
+await db.cars.update(car.id, (c) => c.copyWith(color: 'red')); // changes the stored one; null if there is none
 
 final same = await db.cars.query().getById(car.id);
 final all = await db.cars.query().get();
@@ -297,6 +298,8 @@ final cars = await db.cars
 
 - Index conditions are generated per index: `xEqualTo`, `xBetween`, `xGreaterThan`, `xLessThan`, `xAny`, `xStartsWith`, `xIsNull`, `xElement…` for list fields, and `idEqualTo`/`idBetween`/… on the primary key.
 - `putAll([...])` and `deleteAll([ids])` write many records in one go.
+- `put` writes the whole record. If your copy may be old, use `update`: it gets the record as it is now, so a change made elsewhere in the meantime is kept.
+- `putIfAbsent(entity)` stores an entity only if its id is not taken yet and tells you which it was (`true` = stored), for example to count something once.
 - `limit` and `skip` are pushed down into the engine whenever nothing has to run in Dart.
 - Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
 - Reads, async ones too, run on the isolate that calls them: a few records take microseconds, but load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.
@@ -353,6 +356,7 @@ Keys are `String` or `int`. A `dynamic` box holds `null`, `bool`, `int`, `double
 
 ```dart
 db.cars.query().watch().listen((cars) => print(cars.length));  // runs again after every change to the table
+db.cars.query().watchById(1).listen((car) => print(car?.name)); // one record; null when it is deleted
 
 db.settings.watch().listen((s) => print(s?.language));                   // every change of the object
 db.settings.watchField((s) => s.darkMode).listen((dark) => print(dark)); // only when darkMode changes
@@ -540,6 +544,14 @@ Pages are encrypted with AES-256-GCM, using a fresh nonce for each write and the
 this : super(name: 'app', durability: .full);
 ```
 
+You can also keep the fast default and ask for `.full` only where it matters. When the `await` returns, this write and all earlier ones are on disk:
+
+```dart
+await db.write(() async {
+  await db.cars.put(const Car(name: 'Silver Arrow', model: 'Coupe'));
+}, durability: .full);
+```
+
 ## Testing
 
 With a directory no platform code is needed, so plain unit tests can use the real database (`openSync`, or `open`):
@@ -615,7 +627,7 @@ Dart (Table / Box API) ──FFI──► data_x_ffi (C ABI) ──► Database
 | Scenario | What it shows |
 |---|---|
 | Relations & includes | nested includes, back-references, Entity Framework style fix-up |
-| Queries | index conditions, filters, sorting, paging, `count()`, with timings |
+| Queries | index conditions, filters, sorting, paging, `count()`, with timings; one product watched and changed by id |
 | Key-value box | settings in a `SingleBox` that drive the app's theme live, dynamic values and typed notes in a `Box` |
 | Transactions & watch | transfers that commit all or nothing, 50 concurrent transfers |
 | Maintenance | size on disk, stats, checkpoint, integrity check, compaction |

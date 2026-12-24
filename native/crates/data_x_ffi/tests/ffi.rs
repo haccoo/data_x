@@ -393,7 +393,7 @@ fn async_writes_group_commit() {
         let mut ops = Vec::new();
         op_put_auto(&mut ops, "items", format!("item {i}").as_bytes());
         assert_eq!(
-            unsafe { dx_write_async(db, ops.as_ptr(), ops.len(), i, Some(on_done)) },
+            unsafe { dx_write_async(db, ops.as_ptr(), ops.len(), 0, i, Some(on_done)) },
             DX_OK
         );
     }
@@ -401,7 +401,7 @@ fn async_writes_group_commit() {
     let mut bad = Vec::new();
     op_put_auto(&mut bad, "missing", b"x");
     assert_eq!(
-        unsafe { dx_write_async(db, bad.as_ptr(), bad.len(), -1, Some(on_done)) },
+        unsafe { dx_write_async(db, bad.as_ptr(), bad.len(), 0, -1, Some(on_done)) },
         DX_OK
     );
 
@@ -431,6 +431,56 @@ fn async_writes_group_commit() {
         format!("item {}", N - 1).into_bytes()
     );
     unsafe { dx_close(db) };
+}
+
+static SYNC_SINK: Mutex<Option<Sender<i32>>> = Mutex::new(None);
+
+extern "C" fn on_sync_done(_id: i64, status: i32, ptr: *mut u8, len: usize, _base: u64, _txn: u64) {
+    unsafe { dx_free(ptr, len) };
+    if let Some(tx) = SYNC_SINK.lock().unwrap().as_ref() {
+        tx.send(status).unwrap();
+    }
+}
+
+#[test]
+fn a_batch_can_ask_for_an_fsync() {
+    let (tx, rx) = channel();
+    *SYNC_SINK.lock().unwrap() = Some(tx);
+    // (database durability, fsyncs of a batch without and with `sync`)
+    for (durability, plain) in [(0, 0), (1, 1)] {
+        let tmp = Tmp::new(&format!("batch_sync_{durability}"));
+        let mut o = opts();
+        o.durability = durability;
+        let db = open(&tmp.db(), &o).unwrap();
+        let mut setup = Vec::new();
+        op_open(&mut setup, "items", 1);
+        write_sync(db, &setup).unwrap();
+
+        let syncs = || {
+            let mut n = 0;
+            assert_eq!(unsafe { dx_wal_syncs(db, &mut n) }, DX_OK);
+            n
+        };
+        let run = |ops: &[u8], sync: u8| {
+            let before = syncs();
+            let rc =
+                unsafe { dx_write_async(db, ops.as_ptr(), ops.len(), sync, 0, Some(on_sync_done)) };
+            assert_eq!(rc, DX_OK);
+            let status = rx.recv().unwrap();
+            (status, syncs() - before)
+        };
+        let mut put = Vec::new();
+        op_put_auto(&mut put, "items", b"x");
+        assert_eq!(run(&put, 0), (DX_OK, plain));
+        assert_eq!(run(&put, 1), (DX_OK, 1));
+        assert_eq!(run(&[], 1), (DX_OK, 1), "only the fsync");
+        let mut bad = Vec::new();
+        op_put_auto(&mut bad, "missing", b"x");
+        let (status, n) = run(&bad, 1);
+        assert_ne!(status, DX_OK);
+        assert_eq!(n, 0, "nothing was committed");
+        unsafe { dx_close(db) };
+    }
 }
 
 #[test]
@@ -480,7 +530,16 @@ fn sync_write_waits_for_earlier_async_batches() {
         let mut ops = Vec::new();
         op_put(&mut ops, "kv", b"k", format!("async {i}").as_bytes(), &[]);
         assert_eq!(
-            unsafe { dx_write_async(db, ops.as_ptr(), ops.len(), i as i64, Some(on_order_done)) },
+            unsafe {
+                dx_write_async(
+                    db,
+                    ops.as_ptr(),
+                    ops.len(),
+                    0,
+                    i as i64,
+                    Some(on_order_done),
+                )
+            },
             DX_OK
         );
     }

@@ -86,6 +86,23 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('queries: a product is watched and sold by id', (tester) async {
+    await openScenario(tester, .queries);
+    final laptops = (await tester.runAsync(() => db.products.query().categoryEqualTo(.laptop).get()))!;
+    final p = (laptops.where((p) => p.stock > 1).toList()..sort((a, b) => a.price.compareTo(b.price))).first;
+    await tester.scrollUntilVisible(find.text(p.name), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(p.name));
+    await settle(tester);
+    await tester.tap(find.text('Sell one'));
+    await settle(tester);
+    // The sheet follows the record; the list below it is read again on close.
+    final sheet = find.byType(BottomSheet);
+    expect(find.descendant(of: sheet, matching: find.text('${p.stock - 1} in stock')), findsOneWidget);
+    expect(db.products.query().getByIdSync(p.id)!.stock, p.stock - 1);
+    await finish(tester);
+  });
+
   testWidgets('box: settings are one object, watched by field', (tester) async {
     await openScenario(tester, .box);
     Future<void> tap(Finder finder) async {

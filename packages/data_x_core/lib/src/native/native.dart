@@ -253,15 +253,17 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
   }
 
   /// Runs a packed write batch as its own transaction on the engine's writer
-  /// thread (group commit). Completes once the data is durable.
-  Future<WriteResult> writeAsync(Uint8List ops) {
+  /// thread (group commit). Completes once the data is durable; with [sync] it
+  /// is fsynced first even with `normal` durability, together with everything
+  /// committed before it.
+  Future<WriteResult> writeAsync(Uint8List ops, {bool sync = false}) {
     final db = _db;
     final callable = _callable ??= NativeCallable<_DoneNative>.listener(_onDone);
     final id = _nextRequest++;
     final completer = Completer<WriteResult>();
     _pending[id] = completer;
     callable.keepIsolateAlive = true;
-    final rc = dx.dx_write_async(db, copyIn(ops), ops.length, id, callable.nativeFunction);
+    final rc = dx.dx_write_async(db, copyIn(ops), ops.length, sync ? 1 : 0, id, callable.nativeFunction);
     if (rc < 0) {
       _pending.remove(id);
       callable.keepIsolateAlive = _pending.isNotEmpty;
@@ -310,6 +312,12 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
   });
 
   void sync() => check(dx.dx_sync(_db));
+
+  /// How often the WAL was fsynced since opening (tests).
+  int get walSyncs {
+    check(dx.dx_wal_syncs(_db, _txnIds));
+    return _txnIds.value;
+  }
 
   /// Process-wide address of the handle (for [compactAt] on another isolate).
   int get address => _db.address;

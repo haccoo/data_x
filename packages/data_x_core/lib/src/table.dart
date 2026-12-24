@@ -6,7 +6,7 @@ part of 'data_x.dart';
 //   query() ─► [one index condition] ─► filter* ─► sortBy ─► get / getFirst / count / watch / deleteAll
 // Each stage type is a subtype of the later ones, so a method of a later stage
 // is available earlier too, but never the other way round. `includeX()` keeps
-// the stage. `getById` / `getByIds` exist only right after `query()`.
+// the stage. `getById` / `getByIds` / `watchById` exist only right after `query()`.
 
 /// Stage after `sortBy`: only terminal methods (and includes) remain.
 abstract final class QAfterSort {}
@@ -17,15 +17,15 @@ abstract final class QAfterFilter implements QAfterSort {}
 /// Stage after an index condition: `reversed`, filters, sorting, terminal methods.
 abstract final class QAfterWhere implements QAfterFilter {}
 
-/// Stage right after `query()`: index conditions, `getById`, `getByIds`, everything else.
+/// Stage right after `query()`: index conditions, `getById`, `getByIds`, `watchById`, everything else.
 abstract final class QStart implements QAfterWhere {}
 
 /// Typed entities with secondary indexes and queries.
 ///
 /// Reads start with [query]. Writes return the stored entities: an `int` id of
 /// `0` is assigned on put and the returned copy carries it. The generated
-/// extension of each entity adds `delete(id)` and `deleteAll([ids])` with the
-/// entity's id type. Inside [DataX.write] / [DataX.writeSync] every method joins
+/// extension of each entity adds `update(id, change)`, `delete(id)` and
+/// `deleteAll([ids])` with the entity's id type. Inside [DataX.write] / [DataX.writeSync] every method joins
 /// that transaction.
 final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final Map<String, int> _indexIds) {
   String get name => schema.name;
@@ -137,6 +137,43 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
     if (list.isEmpty) return const [];
     final (batch, auto, changes) = _puts(list);
     return _stored(list, auto, await db._writeBatch(batch, changes));
+  }
+
+  /// Puts [entity] unless a record with its id exists; returns whether it was
+  /// stored. Checking and writing are one transaction, so of several calls with
+  /// the same id at the same time exactly one returns true. The entity needs an
+  /// id (`0` asks for a new one, which is never taken).
+  bool putIfAbsentSync(T entity) {
+    _checkHasId(entity);
+    return db.writeSync(() => _putIfAbsent(entity));
+  }
+
+  Future<bool> putIfAbsent(T entity) async {
+    _checkHasId(entity);
+    return db.write(() => _putIfAbsent(entity));
+  }
+
+  void _checkHasId(T entity) {
+    if (schema.getId(entity) == 0) {
+      throw ArgumentError('data_x: putIfAbsent needs an id, and 0 asks for a new one; use put()');
+    }
+  }
+
+  bool _putIfAbsent(T entity) {
+    final key = schema.idKind.encode(schema.getId(entity));
+    if (db._readTxn((t) => t.getWith(name, key, (_) => true)) ?? false) return false;
+    putSync(entity);
+    return true;
+  }
+
+  T? _update(Object id, T Function(T current) change) {
+    final current = _getSync(id);
+    if (current == null) return null;
+    final next = change(current);
+    if (schema.getId(next) != id) {
+      throw ArgumentError('data_x: update($id) of $name returned an entity with the id ${schema.getId(next)}');
+    }
+    return putSync(next);
   }
 
   // ---- deletes (typed wrappers are generated per entity) ----------------------------
@@ -520,6 +557,18 @@ List<T?> $dxGetByIdsSync<T>(Query<T, QStart> q, Iterable<Object> ids) {
   var i = 0;
   return [for (final e in found) e == null ? null : present[i++]];
 }
+
+Stream<T?> $dxWatchById<T>(Query<T, QStart> q, Object id, {required bool fireImmediately}) => q._table.db._watch(
+  (c) => c.collection == q._table.name && (c.keys == null || c.keys!.contains(id)),
+  () => $dxGetByIdSync(q, id),
+  fireImmediately: fireImmediately,
+);
+
+T? $dxUpdateSync<T>(EntityTable<T> t, Object id, T Function(T current) change) =>
+    t.db.writeSync(() => t._update(id, change));
+
+Future<T?> $dxUpdate<T>(EntityTable<T> t, Object id, T Function(T current) change) =>
+    t.db.write(() => t._update(id, change));
 
 bool $dxDeleteSync<T>(EntityTable<T> t, Object id) => t._deleteSync([id]) == 1;
 

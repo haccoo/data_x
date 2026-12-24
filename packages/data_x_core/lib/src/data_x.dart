@@ -35,14 +35,10 @@ final class _ChangeSet {
   String? _lastCollection;
   Set<Object>? _lastKeys;
 
-  /// Collections that got records under ids assigned by the engine: notified
-  /// as "everything changed" (as before), while the cache drops just those ids.
-  final Set<String> _assigned = {};
-
   /// Auto-id put ops (collection, op index) whose ids come with the results.
   List<(String, int)>? _autoOps;
 
-  bool get isEmpty => _byCollection.isEmpty && _assigned.isEmpty && _autoOps == null;
+  bool get isEmpty => _byCollection.isEmpty && _autoOps == null;
 
   /// Op [op] of the batch stores a record under an id the engine assigns.
   void autoId(String collection, int op) => (_autoOps ??= []).add((collection, op));
@@ -54,7 +50,6 @@ final class _ChangeSet {
     _autoOps = null;
     for (final (collection, op) in ops) {
       add(collection, opResult(results, op));
-      _assigned.add(collection);
     }
   }
 
@@ -100,16 +95,17 @@ final class _ChangeSet {
         addAll(key, value);
       }
     }
-    _assigned.addAll(other._assigned);
   }
 
-  Iterable<DataXChange> get changes =>
-      {..._byCollection.keys, ..._assigned}.map((c) => DataXChange(c, _assigned.contains(c) ? null : _byCollection[c]));
+  Iterable<DataXChange> get changes => _byCollection.entries.map((e) => DataXChange(e.key, e.value));
 }
 
 final class _WriteScope(final NativeTxn txn) {
   final _ChangeSet changes = _ChangeSet();
   bool done = false;
+
+  /// Fsync the commit even with `normal` durability.
+  bool full = false;
 }
 
 const _metaBox = '__dx_meta';
@@ -457,17 +453,27 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   /// Runs [fn] in one write transaction: all Box and Table operations of this
   /// database inside it (sync or async variants) see each other and commit
   /// together; an exception rolls everything back. The fsync runs off this thread.
-  Future<R> write<R>(FutureOr<R> Function() fn) {
-    if (_scope != null) return Future.sync(fn);
+  ///
+  /// With [durability] `.full` the result arrives once this transaction, and
+  /// every one before it, is on disk: for the few writes a power loss must not
+  /// undo in a database with `.normal` durability. It can only make a write
+  /// safer: `.normal` changes nothing in a `.full` database, and inside a
+  /// running transaction `.full` applies to that one when it commits.
+  Future<R> write<R>(FutureOr<R> Function() fn, {Durability? durability}) {
+    final full = durability == .full;
+    if (_scope case final outer?) {
+      outer.full |= full;
+      return Future.sync(fn);
+    }
     final previous = _writeQueue;
     final done = Completer<void>();
     _writeQueue = done.future;
-    return previous.then((_) => _runWrite(fn)).whenComplete(done.complete);
+    return previous.then((_) => _runWrite(fn, full)).whenComplete(done.complete);
   }
 
-  Future<R> _runWrite<R>(FutureOr<R> Function() fn) async {
+  Future<R> _runWrite<R>(FutureOr<R> Function() fn, bool full) async {
     _dropCachedRead();
-    final scope = _WriteScope(_native.begin(write: true));
+    final scope = _WriteScope(_native.begin(write: true))..full = full;
     _active = scope;
     final R r;
     final int base, txn;
@@ -484,17 +490,23 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       _active = null;
     }
     _dropCachedRead();
-    if (durability == .full) await _native.writeAsync(Uint8List(0)); // group-committed fsync
+    // A group-committed fsync.
+    if (durability == .full || scope.full) await _native.writeAsync(Uint8List(0), sync: true);
     _committed(base, txn, scope.changes);
     return r;
   }
 
-  /// Synchronous [write]; [fn] must not be async.
-  R writeSync<R>(R Function() fn) {
-    if (_scope != null) return fn();
+  /// Synchronous [write]; [fn] must not be async. A `.full` fsync blocks this
+  /// thread.
+  R writeSync<R>(R Function() fn, {Durability? durability}) {
+    final full = durability == .full;
+    if (_scope case final outer?) {
+      outer.full |= full;
+      return fn();
+    }
     _guardNoActiveWrite();
     _dropCachedRead();
-    final scope = _WriteScope(_native.begin(write: true));
+    final scope = _WriteScope(_native.begin(write: true))..full = full;
     final R r;
     final int base, txn;
     try {
@@ -502,7 +514,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       r = runZoned(fn, zoneValues: {_zoneKey: scope});
       if (r is Future) throw StateError('data_x: writeSync callbacks must be synchronous; use write()');
       scope.done = true;
-      txn = scope.txn.commit();
+      txn = scope.txn.commit(sync: scope.full ? true : null);
     } catch (_) {
       scope.done = true;
       scope.txn.abort();

@@ -417,6 +417,18 @@ pub unsafe extern "C" fn dx_sync(db: *mut DxDatabase) -> i32 {
     })
 }
 
+/// Reports how often the WAL was fsynced since the database was opened
+/// (diagnostics: tests check that durable writes really reach the disk).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_wal_syncs(db: *mut DxDatabase, out: *mut u64) -> i32 {
+    guard(|| {
+        // SAFETY: live handle from dx_open; `out` is null or valid for a write.
+        let (db, out) = unsafe { (handle(db)?, out.as_mut()) };
+        *out.ok_or_else(|| FfiError::new(DX_ERR_NULL, "null out"))? = db.handle.db.wal_syncs();
+        Ok(DX_OK)
+    })
+}
+
 /// Drops cached pages (call on OS memory warnings).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dx_release_memory(db: *mut DxDatabase) -> i32 {
@@ -1109,12 +1121,15 @@ pub type DxWriteCallback = extern "C" fn(
 
 /// Queues a packed batch to run as one transaction on the engine's writer thread.
 /// Concurrent batches share fsyncs (group commit). The callback runs on the writer
-/// thread after the data is durable (per the database durability mode).
+/// thread after the data is durable (per the database durability mode). With
+/// `sync != 0` it is fsynced first in every mode, together with everything
+/// committed before it; an empty batch does only that.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dx_write_async(
     db: *mut DxDatabase,
     ops: *const u8,
     ops_len: usize,
+    sync: u8,
     request_id: i64,
     // Spelled out (not `Option<DxWriteCallback>`) so cbindgen emits a C prototype.
     callback: Option<
@@ -1141,7 +1156,7 @@ pub unsafe extern "C" fn dx_write_async(
             Some(w) => w,
             None => slot.insert(AsyncWriter::start(db.handle.db.clone())?),
         };
-        writer.submit(ops.to_vec(), request_id, callback)?;
+        writer.submit(ops.to_vec(), sync != 0, request_id, callback)?;
         Ok(DX_OK)
     })
 }
