@@ -6,6 +6,18 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## 0.2.1 - 2026-12-24
+
+### Dart
+- `open()` may be called from several places: calls at the same time share one opening, and on an open database it does nothing. Before, two calls at the same time left a connection open that `close()` did not close; after deleting and reopening such a database, old records came back and new ones could be lost.
+- `close()` waits for an `open()` that is still running. Before, the database stayed open.
+- `close()` inside a write transaction or `onUpgrade` throws a `StateError`.
+
+### Flutter
+- `deleteDatabase()` touches the key storage only with `encryption: .managed`. Databases with a `directory` and without a managed key now open and delete without platform code, so plain unit tests can do both.
+- `deleteDatabase()` deletes the files in the directory given to `open(directory: ...)`. Before, it looked only in the constructor's or the default directory and left them there.
+- The file protection of iOS and the backup flag of Apple platforms are no longer requested on other platforms on every open.
+
 ## 0.2.0 - 2026-12-23
 
 ### Engine

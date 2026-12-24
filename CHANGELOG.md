@@ -6,7 +6,7 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.2.1 - 2026-12-24
 
 ### Dart
 - `open()` may be called from several places: calls at the same time share one opening, and on an open database it does nothing. Before, two calls at the same time left a connection open that `close()` did not close; after deleting and reopening such a database, old records came back and new ones could be lost.
