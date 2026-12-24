@@ -93,13 +93,47 @@ abstract class DataXContext({
   /// The underlying database (stats, checkpoints, integrity checks, changes).
   DataX get dataX => _db ?? (throw StateError('data_x: $runtimeType is not open; call open() first'));
 
+  /// The async open that is running, unless [close] was called after it.
+  Future<void>? _opening;
+
+  /// The close that is running (or waits for an open to finish).
+  Future<void>? _closing;
+
+  /// Directory of the last open (null = the default one).
+  String? _openedIn;
+
+  /// Whether the caller runs inside [write] or [onUpgrade] of this database.
+  bool get _inWrite => _db?.inWriteTransaction ?? false;
+
   /// Opens the database. [directory] overrides the constructor's.
+  ///
+  /// May be called from several places: calls at the same time share one
+  /// opening (and its error), and on an open database it does nothing. After a
+  /// failure the next call tries again.
   Future<void> open({String? directory}) async {
-    if (isOpen) throw StateError('data_x: $runtimeType is already open');
+    final opening = _opening;
+    // Inside onUpgrade the tables are usable already, and waiting for the open
+    // that runs it would never end.
+    if (_inWrite || (isOpen && opening == null && _closing == null)) return _checkDirectory(directory);
+    if (opening != null) {
+      _checkDirectory(directory);
+      return opening;
+    }
+    _openedIn = directory ?? this.directory;
+    final run = _opening = _open(_openedIn, _closing);
+    try {
+      await run;
+    } finally {
+      if (identical(_opening, run)) _opening = null;
+    }
+  }
+
+  Future<void> _open(String? directory, Future<void>? closing) async {
+    await _settled(closing);
     _tables.clear();
     try {
       _db = await openDatabase(
-        directory: directory ?? this.directory,
+        directory: directory,
         onUpgrade: (db, from, to) {
           _db = db;
           return onUpgrade(from, to);
@@ -111,14 +145,25 @@ abstract class DataXContext({
     }
   }
 
+  void _checkDirectory(String? directory) {
+    if (directory != null && directory != _openedIn) {
+      throw StateError('data_x: $runtimeType is already open in ${_openedIn ?? 'its default directory'}');
+    }
+  }
+
   /// Synchronous [open]; [onUpgrade] and an [Encryption.key] callback must
-  /// complete synchronously.
+  /// complete synchronously. Throws while an async [open] or [close] is running.
   void openSync({String? directory}) {
-    if (isOpen) throw StateError('data_x: $runtimeType is already open');
+    if (_inWrite) return _checkDirectory(directory);
+    if (_opening != null || _closing != null) {
+      throw StateError('data_x: $runtimeType is being opened or closed; await that before openSync()');
+    }
+    if (isOpen) return _checkDirectory(directory);
+    _openedIn = directory ?? this.directory;
     _tables.clear();
     try {
       _db = DataX.openSync(
-        pathIn(_directoryOrThrow(directory ?? this.directory)),
+        pathIn(_directoryOrThrow(_openedIn)),
         schemas: [...schemas.tables.values],
         version: version,
         durability: durability,
@@ -198,11 +243,47 @@ abstract class DataXContext({
   /// Synchronous [write] (see [DataX.writeSync]).
   R writeSync<R>(R Function() fn) => dataX.writeSync(fn);
 
-  /// Waits for pending writes, then closes. [open] may be called again.
-  Future<void> close() async {
+  /// Waits for a running [open] and for pending writes, then closes. [open] may
+  /// be called again. Not inside [write] or [onUpgrade].
+  Future<void> close() => _closeThen(null);
+
+  Future<void> _closeThen(Future<void> Function()? action) async {
+    if (_inWrite) throw StateError('data_x: close() inside a write transaction of $runtimeType');
+    final opening = _opening, closing = _closing;
+    if (action == null && opening == null && closing != null) return closing;
+    _opening = null; // an open() from now on is a new one, after this close
+    final run = _closing = _close(opening ?? closing, action);
+    try {
+      await run;
+    } finally {
+      if (identical(_closing, run)) _closing = null;
+    }
+  }
+
+  Future<void> _close(Future<void>? before, Future<void> Function()? action) async {
+    if (before != null) await _settled(before);
     final db = _db;
     _db = null;
     _tables.clear();
     await db?.close();
+    await action?.call();
   }
+}
+
+/// Completes when [future] is done, whether it failed or not.
+Future<void> _settled(Future<void>? future) async {
+  try {
+    await future;
+  } on Object catch (_) {
+    // Whoever started it gets the error.
+  }
+}
+
+/// Closes [context] and runs [action] before any later open starts (used by
+/// data_x_flutter to delete the files). [action] gets the directory of the last
+/// open, even a failed one, or the constructor's (null = the default one).
+Future<void> $dxCloseThen(DataXContext context, Future<void> Function(String? directory) action) {
+  // Read now: an open() called meanwhile may name another directory.
+  final directory = context._openedIn ?? context.directory;
+  return context._closeThen(() => action(directory));
 }

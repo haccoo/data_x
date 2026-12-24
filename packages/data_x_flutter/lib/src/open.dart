@@ -86,11 +86,15 @@ abstract final class DataXFlutter {
       if (!keyLost) rethrow;
       throw KeyLostException(-200, 'the key "$alias" of $path is not in secure storage; the data cannot be read');
     }
+    // Elsewhere there is nothing to set on single files, so nothing is called.
+    final apple = defaultTargetPlatform == .iOS || defaultTargetPlatform == .macOS;
     try {
-      for (final p in [dir, path, '$path-wal']) {
+      for (final p in [
+        if (apple) ...[dir, path, '$path-wal'],
+      ]) {
         if (FileSystemEntity.typeSync(p) == .notFound) continue;
-        await _host.setFileProtection(p, protection);
-        if (exclude && directory != null) await _host.excludeFromBackup(p);
+        if (defaultTargetPlatform == .iOS) await _host.setFileProtection(p, protection);
+        if (exclude && directory != null && apple) await _host.excludeFromBackup(p);
       }
     } on Object {
       await db.close();
@@ -103,15 +107,7 @@ abstract final class DataXFlutter {
   ///
   /// Without [directory] both default directories are searched.
   static Future<void> delete(String name, {String? keyAlias, String? directory}) async {
-    final dirs = directory == null ? await directories() : null;
-    final candidates = directory != null ? [directory] : {dirs!.support, dirs.noBackup};
-    for (final dir in candidates) {
-      final path = '$dir${Platform.pathSeparator}$name.dx';
-      for (final f in [path, '$path-wal']) {
-        final file = File(f);
-        if (file.existsSync()) await file.delete();
-      }
-    }
+    await deleteDatabaseFiles(name, directory: directory);
     await _host.deleteKey(keyAlias ?? 'data_x/$name');
   }
 
@@ -144,5 +140,18 @@ abstract final class DataXFlutter {
   static Uint8List _randomKey() {
     final random = Random.secure();
     return Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
+  }
+}
+
+/// Deletes the files of a closed database, not its key.
+Future<void> deleteDatabaseFiles(String name, {String? directory}) async {
+  final dirs = directory == null ? await DataXFlutter.directories() : null;
+  final candidates = directory != null ? [directory] : {dirs!.support, dirs.noBackup};
+  for (final dir in candidates) {
+    final path = '$dir${Platform.pathSeparator}$name.dx';
+    for (final f in [path, '$path-wal']) {
+      final file = File(f);
+      if (file.existsSync()) await file.delete();
+    }
   }
 }

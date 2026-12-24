@@ -41,9 +41,19 @@ abstract class DataXContext({
     manageLifecycle: manageLifecycle,
   );
 
-  /// Deletes the files of this (closed) database and its stored key.
+  /// Deletes the files of this (closed) database and, with
+  /// `encryption: .managed`, its stored key. An [open] that is still running is
+  /// closed first; one called meanwhile starts after the deletion.
+  ///
+  /// The files are looked for where this object opened them last (also when that
+  /// failed), else in the constructor's `directory` or the default ones.
   Future<void> deleteDatabase() {
     if (isOpen) throw StateError('data_x: close $runtimeType before deleting it');
-    return DataXFlutter.delete(name, directory: directory);
+    return $dxCloseThen(
+      this,
+      (directory) => encryption is ManagedEncryption
+          ? DataXFlutter.delete(name, directory: directory)
+          : deleteDatabaseFiles(name, directory: directory),
+    );
   }
 }

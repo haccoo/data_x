@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:data_x_flutter/data_x_flutter.dart';
 import 'package:data_x_flutter/src/messages.g.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,6 +14,7 @@ class FakeHost implements DataXHostApi {
   final Map<String, Uint8List> keys = {};
   final List<String> protected = [];
   final List<String> excluded = [];
+  final List<String> deletedKeys = [];
   int writes = 0;
 
   @override
@@ -30,7 +32,10 @@ class FakeHost implements DataXHostApi {
   }
 
   @override
-  Future<void> deleteKey(String alias) async => keys.remove(alias);
+  Future<void> deleteKey(String alias) async {
+    deletedKeys.add(alias);
+    keys.remove(alias);
+  }
 
   @override
   Future<bool> excludeFromBackup(String path) async {
@@ -72,7 +77,21 @@ void main() {
     await db.close();
     expect(File('${root.path}/support/plain.dx').existsSync(), isTrue);
     expect(host.keys, isEmpty);
-    expect(host.protected, contains('${root.path}/support${Platform.pathSeparator}plain.dx'));
+  });
+
+  test('files get their iOS protection on iOS only', () async {
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final db = await DataXFlutter.open('p_${platform.name}', manageLifecycle: false);
+        await db.close();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      final path = '${root.path}/support${Platform.pathSeparator}p_${platform.name}.dx';
+      expect(host.protected, platform == .iOS ? contains(path) : isEmpty, reason: platform.name);
+      host.protected.clear();
+    }
   });
 
   test('encrypted databases get a stored key and the no-backup directory', () async {
@@ -171,8 +190,13 @@ void main() {
 
   test('explicit directories are excluded from backup on request', () async {
     final dir = '${root.path}/custom';
-    final db = await DataXFlutter.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
-    await db.close();
+    debugDefaultTargetPlatformOverride = .macOS;
+    try {
+      final db = await DataXFlutter.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
+      await db.close();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
     expect(host.excluded, containsAll([dir, '$dir${Platform.pathSeparator}c.dx']));
   });
 
@@ -194,6 +218,78 @@ void main() {
 
     await cache.deleteDatabase();
     expect(File('${root.path}/nobackup/cache.dx').existsSync(), isFalse);
+  });
+
+  test('deleting a database without a managed key leaves the key storage alone', () async {
+    final db = _AppDatabase('plain_delete');
+    await db.open();
+    await db.close();
+    await db.deleteDatabase();
+    expect(File('${root.path}/support/plain_delete.dx').existsSync(), isFalse);
+    expect(host.deletedKeys, isEmpty);
+  });
+
+  test('with a directory, opening and deleting a plain database need no platform code', () async {
+    DataXFlutter.hostApi = DataXHostApi(); // the real channel: every call fails in a unit test
+    final db = _AppDatabase('no_platform', directory: root.path);
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.close();
+    await db.deleteDatabase();
+    expect(File('${root.path}/no_platform.dx').existsSync(), isFalse);
+  });
+
+  test('deleteDatabase() deletes where the database was opened', () async {
+    bool exists(String dir, String name) => File('${root.path}/$dir/$name.dx').existsSync();
+
+    // The same name in the default directory and in the constructor's stays.
+    final other = _AppDatabase('moved');
+    await other.open();
+    await other.close();
+    final db = _AppDatabase('moved', directory: '${root.path}/constructor');
+    await db.open();
+    await db.close();
+    await db.open(directory: '${root.path}/given');
+    await db.close();
+    final deleting = db.deleteDatabase();
+    final reopening = db.open(directory: '${root.path}/next');
+    await Future.wait([deleting, reopening]);
+    await db.close();
+    expect(exists('given', 'moved'), isFalse);
+    expect([exists('support', 'moved'), exists('constructor', 'moved'), exists('next', 'moved')], everyElement(isTrue));
+
+    // Also after an open that failed: a lost key is where it is needed.
+    final secret = _AppDatabase('lost_given', encryption: .managed);
+    await secret.open(directory: '${root.path}/given');
+    await secret.close();
+    host.keys.clear();
+    await expectLater(secret.open(directory: '${root.path}/given'), throwsA(isA<KeyLostException>()));
+    await secret.deleteDatabase();
+    expect(exists('given', 'lost_given'), isFalse);
+    await secret.open(directory: '${root.path}/given');
+    await secret.close();
+
+    // An object that opened nothing uses the constructor's.
+    await _AppDatabase('moved', directory: '${root.path}/constructor').deleteDatabase();
+    expect(exists('constructor', 'moved'), isFalse);
+    expect(exists('support', 'moved'), isTrue);
+  });
+
+  test('deleteDatabase() waits for a running open, and a later open() for it', () async {
+    final db = _AppDatabase('race');
+    await db.open();
+    await db.settings.put('k', 'old');
+    await db.close();
+    final opening = db.open();
+    final deleting = db.deleteDatabase();
+    final reopening = db.open();
+    await Future.wait([opening, deleting, reopening]);
+    expect(db.settings.getSync('k'), isNull);
+    await db.settings.put('k', 'new');
+    await db.close();
+    await db.open();
+    expect(db.settings.getSync('k'), 'new');
+    await db.close();
   });
 
   test('a context opens in the app directories with a stored key', () async {
@@ -221,7 +317,7 @@ void main() {
 }
 
 /// A context without tables (no code generation needed).
-class _AppDatabase(String name, {super.encryption, super.excludeFromBackup}) extends DataXContext {
+class _AppDatabase(String name, {super.directory, super.encryption, super.excludeFromBackup}) extends DataXContext {
   this : super(name: name, manageLifecycle: false);
 
   Box<String, dynamic> get settings => box<String, dynamic>('settings');

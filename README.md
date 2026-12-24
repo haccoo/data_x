@@ -267,6 +267,8 @@ await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
 ```
 -->
 
+`open()` can be called from several places: calls at the same time share one opening, and on an open database it does nothing. If it fails, call it again.
+
 ---
 
 ## Tables and queries
@@ -540,7 +542,7 @@ this : super(name: 'app', durability: .full);
 
 ## Testing
 
-`openSync` with a directory needs no platform code, so plain unit tests can use the real database:
+With a directory no platform code is needed, so plain unit tests can use the real database (`openSync`, or `open`):
 
 ```dart
 test('stores a car', () async {

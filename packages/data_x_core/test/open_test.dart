@@ -1,0 +1,122 @@
+import 'dart:io';
+
+import 'package:data_x_core/data_x_core.dart';
+import 'package:test/test.dart';
+
+import 'support/database.dart';
+
+/// `open()` and `close()` called several times or at the same time.
+void main() {
+  late Directory dir;
+  late TestDatabase db;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('dx_open');
+    db = TestDatabase(dir.path);
+  });
+
+  tearDown(() async {
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  void deleteFiles() {
+    for (final f in dir.listSync().whereType<File>()) {
+      f.deleteSync();
+    }
+  }
+
+  test('opens at the same time share one connection, and close() really closes it', () async {
+    final first = db.open(), second = db.open();
+    await first;
+    final opened = db.dataX;
+    await second;
+    expect(identical(db.dataX, opened), isTrue);
+    db.settings.putSync('k', 'old');
+    await db.close();
+    expect(opened.isClosed, isTrue);
+
+    // A connection left open would keep serving the deleted file.
+    deleteFiles();
+    await db.open();
+    expect(db.settings.getSync('k'), isNull);
+    db.settings.putSync('k', 'new');
+    await db.close();
+    expect(File(db.pathIn(dir.path)).existsSync(), isTrue);
+    await db.open();
+    expect(db.settings.getSync('k'), 'new');
+  });
+
+  test('opening an open database does nothing', () async {
+    await db.open();
+    final opened = db.dataX;
+    await db.open();
+    await db.open(directory: dir.path);
+    db.openSync();
+    expect(identical(db.dataX, opened), isTrue);
+    await expectLater(db.open(directory: '${dir.path}/other'), throwsStateError);
+    expect(() => db.openSync(directory: '${dir.path}/other'), throwsStateError);
+    expect(identical(db.dataX, opened), isTrue);
+  });
+
+  test('a failed open fails for everyone who waited, and the next one tries again', () async {
+    final sub = Directory('${dir.path}/later');
+    final late = TestDatabase(sub.path);
+    final opens = [late.open(), late.open()];
+    for (final o in opens) {
+      await expectLater(o, throwsA(isA<DataXException>()));
+    }
+    expect(late.isOpen, isFalse);
+    sub.createSync();
+    await late.open();
+    expect(late.isOpen, isTrue);
+    await late.close();
+  });
+
+  test('close() waits for a running open', () async {
+    final opening = db.open();
+    final closing = db.close();
+    expect(db.openSync, throwsStateError, reason: 'neither open nor closed yet');
+    await closing;
+    await opening;
+    expect(db.isOpen, isFalse);
+    expect(() => db.settings, throwsStateError);
+    db.openSync();
+    expect(db.isOpen, isTrue);
+  });
+
+  test('open() after close() opens again, without waiting in between', () async {
+    await db.open();
+    final before = db.dataX;
+    db.settings.putSync('k', 1);
+    final closing = db.close();
+    final opening = db.open();
+    final again = db.close(), last = db.open();
+    await Future.wait([closing, opening, again, last]);
+    expect(before.isClosed, isTrue);
+    expect(db.isOpen, isTrue);
+    expect(db.settings.getSync('k'), 1);
+  });
+
+  test('onUpgrade may call open(), not close()', () async {
+    await db.open();
+    await db.close();
+    Object? closeError;
+    db = TestDatabase(
+      dir.path,
+      schemaVersion: 2,
+      upgrade: (db, _, _) async {
+        await db.open();
+        try {
+          await db.close();
+        } catch (e) {
+          closeError = e;
+        }
+        await db.settings.put('upgraded', true);
+      },
+    );
+    await db.open().timeout(const Duration(seconds: 10));
+    expect(closeError, isStateError);
+    expect(db.settings.getSync('upgraded'), isTrue);
+  });
+}

@@ -7,4 +7,4 @@ export 'package:data_x_core/data_x_core.dart' hide DataXContext;
 export 'src/context.dart';
 export 'src/lifecycle.dart';
 export 'src/messages.g.dart' show FileProtection, PlatformDirectories;
-export 'src/open.dart';
+export 'src/open.dart' hide deleteDatabaseFiles;

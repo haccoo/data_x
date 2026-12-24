@@ -283,7 +283,7 @@ void main() {
 
   test('open errors are clear', () async {
     expect(() => db.users, returnsNormally);
-    await expectLater(db.open(), throwsStateError, reason: 'already open');
+    await expectLater(db.open(directory: '${dir.path}/other'), throwsStateError, reason: 'already open elsewhere');
     final closed = TestDatabase(dir.path);
     expect(() => closed.users, throwsStateError, reason: 'not open');
   });

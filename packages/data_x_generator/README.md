@@ -103,6 +103,8 @@ await db.open(); // <app support dir>/app.dx
 await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
 ```
 
+`open()` can be called from several places: calls at the same time share one opening, and on an open database it does nothing. If it fails, call it again.
+
 ---
 
 ## Tables and queries
