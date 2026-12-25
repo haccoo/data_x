@@ -136,9 +136,10 @@ ErrorOr<std::optional<std::vector<uint8_t>>> DataXFlutterPlugin::ReadKey(
   if (!CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
                           &output)) {
     const DWORD code = GetLastError();
-    // Damaged, or protected by a user profile whose master key is gone: lost for
-    // good, unlike any other failure.
-    if (sealed.empty() || code == ERROR_INVALID_DATA ||
+    // Damaged (INVALID_PARAMETER: too short or not a DPAPI blob at all, since the
+    // other arguments are always valid), or protected by a user profile whose
+    // master key is gone: lost for good, unlike any other failure.
+    if (sealed.empty() || code == ERROR_INVALID_DATA || code == ERROR_INVALID_PARAMETER ||
         code == static_cast<DWORD>(NTE_BAD_KEY_STATE)) {
       return std::optional<std::vector<uint8_t>>();
     }
