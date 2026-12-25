@@ -32,7 +32,7 @@ void main() {
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('dx_repair');
-    file = File('${dir.path}/test.dx');
+    file = File('${dir.path}${Platform.pathSeparator}test.dx');
   });
   tearDown(() => dir.deleteSync(recursive: true));
 

@@ -330,7 +330,7 @@ void main() {
       expect(db.settings.getSync('k'), 'backup');
       await db.close();
 
-      final file = File('${root.path}/$folder/app.dx');
+      final file = File('${root.path}/$folder${Platform.pathSeparator}app.dx');
       List<String> names() => [for (final f in file.parent.listSync()) f.uri.pathSegments.last];
       file.writeAsBytesSync(file.readAsBytesSync()..[100] ^= 0xff); // the header
       await expectLater(db.open(), throwsA(isA<CorruptionException>()));
