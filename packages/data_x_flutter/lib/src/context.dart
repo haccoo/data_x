@@ -41,7 +41,16 @@ abstract class DataXContext({
     manageLifecycle: manageLifecycle,
   );
 
-  /// Deletes the files of this (closed) database and, with
+  @override
+  Future<String> databasePath(String? directory) =>
+      DataXFlutter.pathOf(name, directory: directory, encryption: encryption, excludeFromBackup: excludeFromBackup);
+
+  @override
+  Future<EncryptionKey?> databaseKey() async =>
+      encryption is ManagedEncryption ? await DataXFlutter.managedKey(name) : await super.databaseKey();
+
+  /// Deletes the files of this (closed) database, damaged ones that were kept
+  /// included, and, with
   /// `encryption: .managed`, its stored key. An [open] that is still running is
   /// closed first; one called meanwhile starts after the deletion.
   ///

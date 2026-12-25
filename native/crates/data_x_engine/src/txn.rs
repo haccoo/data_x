@@ -99,6 +99,14 @@ impl ReadTxn {
         }
     }
 
+    pub(crate) fn shared(&self) -> &Shared {
+        &self.shared
+    }
+
+    pub(crate) fn max_frame(&self) -> u64 {
+        self.max_frame
+    }
+
     /// Id of the last transaction visible to this snapshot.
     pub fn txn_id(&self) -> u64 {
         self.meta.txn_id

@@ -175,21 +175,21 @@ packages:
       path: "../../data_x_core"
       relative: true
     source: path
-    version: "0.3.0"
+    version: "0.4.0"
   data_x_flutter:
     dependency: "direct main"
     description:
       path: ".."
       relative: true
     source: path
-    version: "0.3.0"
+    version: "0.4.0"
   data_x_generator:
     dependency: "direct dev"
     description:
       path: "../../data_x_generator"
       relative: true
     source: path
-    version: "0.3.0"
+    version: "0.4.0"
   fake_async:
     dependency: transitive
     description:

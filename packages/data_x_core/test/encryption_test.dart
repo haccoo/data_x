@@ -15,6 +15,30 @@ void main() {
 
   final key = EncryptionKey.raw(Uint8List.fromList(List.generate(32, (i) => 255 - i)));
 
+  test('a passphrase opens a DataXContext, again and through an upgrade', () async {
+    const passphrase = EncryptionKey.passphrase('correct horse battery staple');
+    final db = TestDatabase(dir.path, encryption: .key(() async => passphrase));
+    await db.open();
+    await db.users.put(const User(email: 'ada@x.io', name: 'Ada'));
+    await db.close();
+    await Future.wait([db.open(), db.open()]);
+    expect(db.users.query().countSync(), 1);
+    await db.close();
+
+    var upgraded = 0;
+    final newer = TestDatabase(
+      dir.path,
+      schemaVersion: 2,
+      upgrade: (db, _, _) => upgraded = db.users.query().countSync(),
+      encryption: .key(() => passphrase),
+    );
+    await newer.open();
+    expect(upgraded, 1);
+    await newer.close();
+    final wrong = TestDatabase(dir.path, encryption: .key(() => const EncryptionKey.passphrase('wrong')));
+    await expectLater(wrong.open(), throwsA(isA<WrongKeyException>()));
+  });
+
   test('Encryption.key encrypts the file and is asked on every open', () async {
     var asked = 0;
     final db = TestDatabase(

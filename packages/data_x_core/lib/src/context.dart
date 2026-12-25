@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'codec/codec.dart';
 import 'data_x.dart';
+import 'errors.dart';
 import 'native/native.dart';
+import 'repair.dart';
 import 'schema.dart';
 
 /// Where the encryption key of a [DataXContext] comes from. Leave
@@ -88,6 +90,26 @@ abstract class DataXContext({
   /// Opening with a lower version than stored throws [UnsupportedVersionException].
   FutureOr<void> onUpgrade(int fromVersion, int toVersion) {}
 
+  /// Called when [open] finds that the file is damaged; the result says how to go
+  /// on. Unless overridden, [open] throws the [CorruptionException].
+  ///
+  /// ```dart
+  /// @override
+  /// Future<CorruptionAction> onCorruption(DamagedDatabase damaged) async {
+  ///   await sendReport(damaged.error, File(damaged.path)); // the file is yours to inspect
+  ///   final report = await damaged.repair();               // saves every readable record
+  ///   print('saved ${report.recovered}, lost ${report.lost}');
+  ///   return .retry;
+  /// }
+  /// ```
+  ///
+  /// [restoreFrom] may be called here too; tables and boxes are not usable yet.
+  /// Not called for a wrong or lost key, a newer version or a disk that cannot be
+  /// read: the file is not the problem then. Damage that only a query meets later
+  /// throws there; [repair] deals with that. With [openSync] this must complete
+  /// synchronously, so it cannot repair or restore.
+  FutureOr<CorruptionAction> onCorruption(DamagedDatabase damaged) => .fail;
+
   bool get isOpen => _db?.isClosed == false;
 
   /// The underlying database (stats, checkpoints, integrity checks, changes).
@@ -102,6 +124,15 @@ abstract class DataXContext({
   /// Directory of the last open (null = the default one).
   String? _openedIn;
 
+  /// The damaged database [onCorruption] is dealing with, when the caller is that
+  /// call.
+  _Damage? get _damage {
+    final d = Zone.current[_damageKey];
+    return d is _Damage && identical(d.context, this) && d.active ? d : null;
+  }
+
+  static final _damageKey = Object();
+
   /// Whether the caller runs inside [write] or [onUpgrade] of this database.
   bool get _inWrite => _db?.inWriteTransaction ?? false;
 
@@ -111,6 +142,7 @@ abstract class DataXContext({
   /// opening (and its error), and on an open database it does nothing. After a
   /// failure the next call tries again.
   Future<void> open({String? directory}) async {
+    if (_damage != null) throw StateError('data_x: return .retry from onCorruption instead of calling open()');
     final opening = _opening;
     // Inside onUpgrade the tables are usable already, and waiting for the open
     // that runs it would never end.
@@ -130,6 +162,36 @@ abstract class DataXContext({
 
   Future<void> _open(String? directory, Future<void>? closing) async {
     await _settled(closing);
+    try {
+      return await _openOnce(directory);
+    } on CorruptionException catch (e, s) {
+      final path = await databasePath(directory);
+      final damage = _Damage(this, path, databaseKey);
+      final action = await damage.ask(() => onCorruption(DamagedDatabase(path, e, damage.repair)));
+      if (action == .fail) Error.throwWithStackTrace(e, s);
+      if (action == .startEmpty) {
+        // Another isolate may have dealt with it while this one was deciding.
+        if (!damage.replaced && await _opens(directory)) return;
+        try {
+          setDamagedAside(path);
+        } on DatabaseLockedException {
+          Error.throwWithStackTrace(e, s); // in use elsewhere
+        }
+      }
+    }
+    await _openOnce(directory);
+  }
+
+  Future<bool> _opens(String? directory) async {
+    try {
+      await _openOnce(directory);
+      return true;
+    } on CorruptionException {
+      return false;
+    }
+  }
+
+  Future<void> _openOnce(String? directory) async {
     _tables.clear();
     try {
       _db = await openDatabase(
@@ -160,6 +222,19 @@ abstract class DataXContext({
     }
     if (isOpen) return _checkDirectory(directory);
     _openedIn = directory ?? this.directory;
+    try {
+      return _openOnceSync();
+    } on CorruptionException catch (e, s) {
+      final path = pathIn(_directoryOrThrow(_openedIn));
+      final damage = _Damage(this, path, databaseKey);
+      final action = damage.askSync(() => onCorruption(DamagedDatabase(path, e, damage.repair)));
+      if (action == .fail) Error.throwWithStackTrace(e, s);
+      if (action == .startEmpty) setDamagedAside(path);
+    }
+    _openOnceSync();
+  }
+
+  void _openOnceSync() {
     _tables.clear();
     try {
       _db = DataX.openSync(
@@ -197,11 +272,19 @@ abstract class DataXContext({
     version: version,
     onUpgrade: onUpgrade,
     durability: durability,
-    key: switch (encryption) {
-      null => null,
-      final e => await _keyOf(e),
-    },
+    key: await databaseKey(),
   );
+
+  /// Path of the file when opened with [directory] (null = the default one).
+  /// `data_x_flutter` overrides this to pick the app's directories.
+  Future<String> databasePath(String? directory) async => pathIn(_directoryOrThrow(directory));
+
+  /// The key of [encryption], null for a plain database. `data_x_flutter`
+  /// overrides this to read stored keys.
+  Future<EncryptionKey?> databaseKey() async => switch (encryption) {
+    null => null,
+    final e => await _keyOf(e),
+  };
 
   FutureOr<EncryptionKey> _keyOf(Encryption e) => switch (e) {
     KeyEncryption(:final key) => key(),
@@ -243,11 +326,67 @@ abstract class DataXContext({
   /// Synchronous [write] (see [DataX.writeSync]).
   R writeSync<R>(R Function() fn, {Durability? durability}) => dataX.writeSync(fn, durability: durability);
 
+  /// Writes a copy of the open database to the file [path] while it is in use
+  /// (see [DataX.backupTo]); [restoreFrom] takes it back.
+  ///
+  /// The copy is encrypted with the same key. With [Encryption.managed] that key
+  /// never leaves the device, so its backups can only be restored there.
+  Future<void> backupTo(String path) => dataX.backupTo(path);
+
+  /// Replaces the whole database with the backup at [path] and opens it.
+  ///
+  /// The backup is checked first, page by page: when it is damaged, has another
+  /// key or a newer version, this throws and the current data stays as it is. The
+  /// file is then swapped in one step, so a crash leaves the old or the restored
+  /// database, never a mix. A backup of an older version runs [onUpgrade].
+  ///
+  /// Works whether the database is open or not. Streams from `watch` end, as with
+  /// [close]: listen again afterwards. Inside [onCorruption] it only swaps the
+  /// files, keeping the damaged one as `<name>.dx.damaged-<date>`.
+  Future<void> restoreFrom(String path) async {
+    final damage = _damage;
+    if (damage != null) return damage.restore(path, version);
+    if (_inWrite) throw StateError('data_x: restoreFrom inside a write transaction of $runtimeType');
+    final file = await databasePath(_openedIn ?? directory), key = await databaseKey();
+    await prepareRestore(file, path, key, version);
+    await _swap(() => finishRestore(file, key));
+  }
+
+  /// Replaces the file with a new database made of every record that can still be
+  /// read, and opens it: for damage that a query meets (a [CorruptionException]).
+  /// The report says what was lost and where the damaged file was kept.
+  ///
+  /// Throws, and leaves the file as it is, when nothing can be saved. Streams from
+  /// `watch` end, as with [close].
+  Future<RepairReport> repair() async {
+    final damage = _damage;
+    if (damage != null) return damage.repair();
+    if (_inWrite) throw StateError('data_x: repair inside a write transaction of $runtimeType');
+    final file = await databasePath(_openedIn ?? directory), key = await databaseKey();
+    late final RepairReport report;
+    await _swap(() async => report = await repairFile(file, key));
+    return report;
+  }
+
+  /// Closes, runs [action] on the files and opens again; after a failure only
+  /// when the database was open.
+  Future<void> _swap(Future<void> Function() action) async {
+    final wasOpen = isOpen, directory = _openedIn;
+    try {
+      await _closeThen(action);
+    } catch (_) {
+      if (wasOpen) await _settled(open(directory: directory));
+      rethrow;
+    }
+    await open(directory: directory);
+  }
+
   /// Waits for a running [open] and for pending writes, then closes. [open] may
   /// be called again. Not inside [write] or [onUpgrade].
   Future<void> close() => _closeThen(null);
 
   Future<void> _closeThen(Future<void> Function()? action) async {
+    if (_damage != null) throw StateError('data_x: close() inside onCorruption of $runtimeType');
     if (_inWrite) throw StateError('data_x: close() inside a write transaction of $runtimeType');
     final opening = _opening, closing = _closing;
     if (action == null && opening == null && closing != null) return closing;
@@ -267,6 +406,51 @@ abstract class DataXContext({
     _tables.clear();
     await db?.close();
     await action?.call();
+  }
+}
+
+/// One call of `onCorruption`: what it may do with the files.
+final class _Damage(final DataXContext context, final String path, final Future<EncryptionKey?> Function() key) {
+  bool active = true;
+
+  /// Whether the damaged file was replaced (and kept under another name).
+  bool replaced = false;
+
+  Future<CorruptionAction> ask(FutureOr<CorruptionAction> Function() decide) async {
+    try {
+      return await runZoned(() => Future.sync(decide), zoneValues: {DataXContext._damageKey: this});
+    } finally {
+      active = false;
+    }
+  }
+
+  CorruptionAction askSync(FutureOr<CorruptionAction> Function() decide) {
+    try {
+      return switch (runZoned(decide, zoneValues: {DataXContext._damageKey: this})) {
+        final CorruptionAction action => action,
+        Future() => throw StateError('data_x: onCorruption must be synchronous with openSync; use open()'),
+      };
+    } finally {
+      active = false;
+    }
+  }
+
+  Future<RepairReport> repair() async {
+    _check();
+    final report = await repairFile(path, await key());
+    replaced = true;
+    return report;
+  }
+
+  Future<void> restore(String backup, int version) async {
+    final key = await this.key();
+    await prepareRestore(path, backup, key, version);
+    await finishRestore(path, key, keepDamaged: !replaced);
+    replaced = true;
+  }
+
+  void _check() {
+    if (!active) throw StateError('data_x: repair() after onCorruption has returned; use the repair() of the database');
   }
 }
 

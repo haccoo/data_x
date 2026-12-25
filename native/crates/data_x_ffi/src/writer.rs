@@ -193,7 +193,9 @@ fn run(db: Database, rx: Receiver<Job>, inflight: &Inflight) {
             let msg = format!("fsync failed, outcome unknown: {e}");
             for (job, o) in group.iter().zip(outcomes.iter_mut()) {
                 if must_sync(job, o) {
-                    *o = Outcome::failed(e.code(), msg.clone().into_bytes());
+                    // Committed all the same: the transaction ids stay.
+                    o.status = e.code();
+                    o.payload = msg.clone().into_bytes();
                 }
             }
         }

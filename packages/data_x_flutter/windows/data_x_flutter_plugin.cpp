@@ -123,7 +123,11 @@ ErrorOr<std::optional<std::vector<uint8_t>>> DataXFlutterPlugin::ReadKey(
   const auto file = KeyFile(alias, &error);
   if (!file) return error;
   std::ifstream in(*file, std::ios::binary);
-  if (!in) return std::optional<std::vector<uint8_t>>();
+  if (!in) {
+    std::error_code ec;
+    if (fs::exists(*file, ec) || ec) return FlutterError("key", "cannot read the stored key file");
+    return std::optional<std::vector<uint8_t>>();
+  }
   std::vector<uint8_t> sealed((std::istreambuf_iterator<char>(in)),
                               std::istreambuf_iterator<char>());
   DATA_BLOB input{static_cast<DWORD>(sealed.size()), sealed.data()};
@@ -131,6 +135,13 @@ ErrorOr<std::optional<std::vector<uint8_t>>> DataXFlutterPlugin::ReadKey(
   DATA_BLOB output{};
   if (!CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
                           &output)) {
+    const DWORD code = GetLastError();
+    // Damaged, or protected by a user profile whose master key is gone: lost for
+    // good, unlike any other failure.
+    if (sealed.empty() || code == ERROR_INVALID_DATA ||
+        code == static_cast<DWORD>(NTE_BAD_KEY_STATE)) {
+      return std::optional<std::vector<uint8_t>>();
+    }
     return FlutterError("key", LastError("cannot unwrap the stored key"));
   }
   std::vector<uint8_t> key(output.pbData, output.pbData + output.cbData);

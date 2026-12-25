@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:data_x_flutter/data_x_flutter.dart';
@@ -314,11 +315,76 @@ void main() {
     expect(File('${root.path}/nobackup/ctx_secret.dx').existsSync(), isFalse);
     expect(host.keys.containsKey('data_x/ctx_secret'), isFalse);
   });
+
+  test('backup, restore, repair and onCorruption use the app directory and the stored key', () async {
+    final backup = '${root.path}/backup.dx';
+    for (final (encryption, folder) in [(null, 'support'), (Encryption.managed, 'nobackup')]) {
+      final db = _AppDatabase('app', encryption: encryption);
+      await db.open();
+      await db.settings.put('k', 'backup');
+      await db.backupTo(backup);
+      await db.settings.put('k', 'later');
+      await db.restoreFrom(backup);
+      expect(db.settings.getSync('k'), 'backup');
+      expect((await db.repair()).isComplete, isTrue);
+      expect(db.settings.getSync('k'), 'backup');
+      await db.close();
+
+      final file = File('${root.path}/$folder/app.dx');
+      List<String> names() => [for (final f in file.parent.listSync()) f.uri.pathSegments.last];
+      file.writeAsBytesSync(file.readAsBytesSync()..[100] ^= 0xff); // the header
+      await expectLater(db.open(), throwsA(isA<CorruptionException>()));
+      final repairing = _AppDatabase(
+        'app',
+        encryption: encryption,
+        decide: (damaged) async {
+          expect(damaged.path, file.path);
+          await damaged.repair();
+          return .retry;
+        },
+      );
+      await repairing.open();
+      expect(repairing.settings.getSync('k'), 'backup');
+      await repairing.close();
+      expect(names().where((n) => n.contains('.damaged-') && !n.endsWith('-wal')), hasLength(2));
+
+      // What was kept holds the same data: it goes with the database.
+      File('${file.parent.path}/app.dx.mine').writeAsStringSync('not ours');
+      await repairing.deleteDatabase();
+      expect(names(), ['app.dx.mine']);
+      file.parent.deleteSync(recursive: true);
+    }
+  });
+
+  test('a backup of a managed database needs the stored key', () async {
+    final db = _AppDatabase('moved', encryption: .managed);
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.backupTo('${root.path}/moved.dx');
+    await db.close();
+    await db.deleteDatabase(); // or: another device
+    await expectLater(db.restoreFrom('${root.path}/moved.dx'), throwsA(isA<KeyLostException>()));
+    expect(host.keys, isEmpty);
+    await db.open();
+    await expectLater(db.restoreFrom('${root.path}/moved.dx'), throwsA(isA<WrongKeyException>()));
+    await db.settings.put('k', 'still usable');
+    await db.close();
+  });
 }
 
 /// A context without tables (no code generation needed).
-class _AppDatabase(String name, {super.directory, super.encryption, super.excludeFromBackup}) extends DataXContext {
+class _AppDatabase(
+  String name, {
+  super.directory,
+  super.encryption,
+  super.excludeFromBackup,
+  final Future<CorruptionAction> Function(DamagedDatabase damaged)? decide,
+}) extends DataXContext {
   this : super(name: name, manageLifecycle: false);
+
+  @override
+  FutureOr<CorruptionAction> onCorruption(DamagedDatabase damaged) =>
+      decide?.call(damaged) ?? super.onCorruption(damaged);
 
   Box<String, dynamic> get settings => box<String, dynamic>('settings');
 

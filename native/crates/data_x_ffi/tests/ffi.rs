@@ -554,3 +554,73 @@ fn sync_write_waits_for_earlier_async_batches() {
     assert_eq!(get(db, "kv", b"k").unwrap(), b"sync");
     unsafe { dx_close(db) };
 }
+
+#[test]
+fn backup_replace_set_aside_and_repair() {
+    let tmp = Tmp::new("backup");
+    let path = |n: &str| CString::new(tmp.0.join(n).to_str().unwrap()).unwrap();
+    let (main, copy, new, kept) = (tmp.db(), path("copy.dx"), path("new.dx"), path("kept.dx"));
+    let o = opts();
+    let db = open(&main, &o).unwrap();
+    let mut ops = Vec::new();
+    op_open(&mut ops, "items", 1);
+    op_put_auto(&mut ops, "items", b"one");
+    op_put_auto(&mut ops, "items", b"two");
+    write_sync(db, &ops).unwrap();
+    unsafe {
+        // A second handle keeps the engine alive after the first one is closed.
+        let mut other = std::ptr::null_mut();
+        assert_eq!(dx_clone(db, &mut other), DX_OK);
+        dx_close(db);
+        assert_eq!(dx_backup(other, copy.as_ptr()), DX_OK);
+        assert_eq!(dx_backup(other, main.as_ptr()), -5, "itself");
+        assert_eq!(
+            dx_replace(main.as_ptr(), copy.as_ptr(), &o, std::ptr::null()),
+            -5,
+            "still open"
+        );
+        assert_eq!(dx_set_aside(main.as_ptr(), kept.as_ptr()), -5);
+        dx_close(other);
+
+        let (mut out, mut len) = (std::ptr::null_mut(), 0);
+        assert_eq!(
+            dx_repair(main.as_ptr(), new.as_ptr(), &o, &mut out, &mut len),
+            DX_OK
+        );
+        let mut expected = vec![0u8, 1, 0, 0, 0, 1];
+        expected.extend_from_slice(&2u64.to_le_bytes());
+        expected.extend_from_slice(&0u64.to_le_bytes());
+        expected.extend_from_slice(&5u32.to_le_bytes());
+        expected.extend_from_slice(b"items");
+        assert_eq!(std::slice::from_raw_parts(out, len), expected);
+        dx_free(out, len);
+
+        assert_eq!(
+            dx_replace(main.as_ptr(), new.as_ptr(), &o, kept.as_ptr()),
+            DX_OK
+        );
+        for file in [&main, &kept, &copy] {
+            let db = open(file, &o).unwrap();
+            assert_eq!(get(db, "items", &2u64.to_be_bytes()).unwrap(), b"two");
+            dx_close(db);
+        }
+        assert_ne!(dx_set_aside(main.as_ptr(), kept.as_ptr()), DX_OK, "taken");
+        assert_eq!(dx_set_aside(main.as_ptr(), new.as_ptr()), DX_OK);
+        assert!(!tmp.0.join("t.dx").exists() && tmp.0.join("new.dx").exists());
+
+        let null = std::ptr::null();
+        assert_eq!(dx_backup(std::ptr::null_mut(), copy.as_ptr()), DX_ERR_NULL);
+        assert_eq!(dx_replace(null, copy.as_ptr(), &o, null), DX_ERR_NULL);
+        assert_eq!(dx_set_aside(main.as_ptr(), null), DX_ERR_NULL);
+        assert_eq!(
+            dx_repair(
+                main.as_ptr(),
+                new.as_ptr(),
+                &o,
+                std::ptr::null_mut(),
+                &mut len
+            ),
+            DX_ERR_NULL
+        );
+    }
+}

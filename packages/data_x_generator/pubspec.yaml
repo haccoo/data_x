@@ -1,6 +1,6 @@
 name: data_x_generator
 description: "Code generator for data_x, a NoSQL database for Flutter and Dart: entity codecs, table schemas and type-safe query conditions."
-version: 0.3.0
+version: 0.4.0
 homepage: "https://haccoo.dev"
 repository: "https://github.com/haccoo/data_x/tree/main/packages/data_x_generator"
 issue_tracker: "https://github.com/haccoo/data_x/issues"

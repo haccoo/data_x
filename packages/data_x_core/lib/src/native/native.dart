@@ -80,8 +80,10 @@ int check(int rc) {
 typedef _DoneNative = Void Function(Int64, Int32, Pointer<Uint8>, Size, Uint64, Uint64);
 
 /// A committed write batch: one little-endian u64 per op, and the transaction
-/// ids before and after the commit (equal when nothing changed).
-typedef WriteResult = ({Uint8List results, int baseTxn, int txn});
+/// ids before and after the commit (equal when nothing changed). With [unsynced]
+/// the batch was committed, and readers see it, but its fsync failed: it may not
+/// survive a power loss, and [results] is empty.
+typedef WriteResult = ({Uint8List results, int baseTxn, int txn, DataXException? unsynced});
 
 final _closeFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<dx.DxDatabase>)>>(dx.dx_close).cast(),
@@ -172,6 +174,29 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
     int cachePages = 0,
     int checkpointFrames = 0,
   }) => using((arena) {
+    final out = arena<Pointer<dx.DxDatabase>>();
+    _withOptions(
+      arena,
+      key,
+      create: create,
+      durability: durability,
+      cachePages: cachePages,
+      checkpointFrames: checkpointFrames,
+      (opts) => dx.dx_open(path.toNativeUtf8(allocator: arena).cast(), opts, out),
+    );
+    return out.value.address;
+  });
+
+  /// Checks the status of [call], made with these options in native memory.
+  static void _withOptions(
+    Arena arena,
+    EncryptionKey? key,
+    int Function(Pointer<dx.DxOpenOptions> options) call, {
+    bool create = false,
+    Durability durability = .normal,
+    int cachePages = 0,
+    int checkpointFrames = 0,
+  }) {
     _checkEngineVersion();
     final opts = arena<dx.DxOpenOptions>();
     final keyBytes = switch (key) {
@@ -193,11 +218,73 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
       ..checkpoint_frames = checkpointFrames
       ..key = keyPtr
       ..key_len = keyBytes?.length ?? 0;
-    final out = arena<Pointer<dx.DxDatabase>>();
-    final rc = dx.dx_open(path.toNativeUtf8(allocator: arena).cast(), opts, out);
+    final rc = call(opts);
     if (keyBytes != null) keyPtr.asTypedList(keyBytes.length).fillRange(0, keyBytes.length, 0);
     check(rc);
+  }
+
+  /// Puts the closed database [source] in the place of the closed database
+  /// [path] in one step; the old one stays as [keep]. Throws a
+  /// [DatabaseLockedException] while [path] is open anywhere.
+  static void replace(String path, String source, EncryptionKey? key, {String? keep}) => using((arena) {
+    Pointer<Char> native(String s) => s.toNativeUtf8(allocator: arena).cast();
+    _withOptions(
+      arena,
+      key,
+      (opts) => dx.dx_replace(native(path), native(source), opts, keep == null ? nullptr : native(keep)),
+    );
+  });
+
+  /// Renames the closed database [path] and its WAL to [target].
+  static void setAside(String path, String target) => using((arena) {
+    Pointer<Char> native(String s) => s.toNativeUtf8(allocator: arena).cast();
+    check(dx.dx_set_aside(native(path), native(target)));
+  });
+
+  /// Writes every readable record of the closed database [path] into the new
+  /// database [target]; how many of each collection were saved and lost, and
+  /// whether collections may be missing.
+  static ({Map<String, ({int recovered, int lost})> collections, bool missing}) repair(
+    String path,
+    String target,
+    EncryptionKey? key,
+  ) => using((arena) {
+    Pointer<Char> native(String s) => s.toNativeUtf8(allocator: arena).cast();
+    final out = arena<Pointer<Uint8>>(), len = arena<Size>();
+    _withOptions(arena, key, (opts) => dx.dx_repair(native(path), native(target), opts, out, len));
+    final bytes = Uint8List.fromList(out.value.asTypedList(len.value));
+    dx.dx_free(out.value, len.value);
+    final view = ByteData.sublistView(bytes);
+    final collections = <String, ({int recovered, int lost})>{};
+    var p = 5;
+    for (var n = view.getUint32(1, Endian.little); n > 0; n--) {
+      final end = p + 21 + view.getUint32(p + 17, Endian.little);
+      collections[utf8.decode(Uint8List.sublistView(bytes, p + 21, end))] = (
+        recovered: view.getUint64(p + 1, Endian.little),
+        lost: view.getUint64(p + 9, Endian.little),
+      );
+      p = end;
+    }
+    return (collections: collections, missing: bytes[0] != 0);
+  });
+
+  /// Address of another handle to this engine, for [backupAndClose] on another
+  /// isolate.
+  int cloneAddress() => using((arena) {
+    final out = arena<Pointer<dx.DxDatabase>>();
+    check(dx.dx_clone(_db, out));
     return out.value.address;
+  });
+
+  /// Writes a backup to [path] through the handle at [address] and closes that
+  /// handle. Blocks the calling thread.
+  static void backupAndClose(int address, String path) => using((arena) {
+    final db = Pointer<dx.DxDatabase>.fromAddress(address);
+    try {
+      check(dx.dx_backup(db, path.toNativeUtf8(allocator: arena).cast()));
+    } finally {
+      dx.dx_close(db);
+    }
   });
 
   static NativeDatabase fromAddress(int address) => NativeDatabase._(Pointer.fromAddress(address));
@@ -249,6 +336,7 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
       results: len == 0 ? Uint8List(0) : Uint8List.fromList(_outPtr.value.asTypedList(len)),
       baseTxn: _txnIds[0],
       txn: _txnIds[1],
+      unsynced: null,
     );
   }
 
@@ -279,10 +367,14 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
     _callable?.keepIsolateAlive = _pending.isNotEmpty;
     if (completer == null) return;
     if (status == dx.DX_OK) {
-      completer.complete((results: data, baseTxn: baseTxn, txn: txn));
+      completer.complete((results: data, baseTxn: baseTxn, txn: txn, unsynced: null));
+      return;
+    }
+    final error = DataXException.fromCode(status, utf8.decode(data, allowMalformed: true));
+    if (baseTxn != txn) {
+      completer.complete((results: Uint8List(0), baseTxn: baseTxn, txn: txn, unsynced: error));
     } else {
-      final message = String.fromCharCodes(data);
-      completer.completeError(DataXException.fromCode(status, message));
+      completer.completeError(error);
     }
   }
 

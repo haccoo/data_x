@@ -88,7 +88,7 @@ impl CollectionInfo {
         out
     }
 
-    fn decode(name: &[u8], b: &[u8]) -> Result<Self> {
+    pub(crate) fn decode(name: &[u8], b: &[u8]) -> Result<Self> {
         let bad = || DxError::corrupt("catalog entry is malformed");
         if b.len() < 24 || b[0] != 1 {
             return Err(bad());
@@ -234,7 +234,7 @@ fn parse_record(raw: &[u8]) -> Result<ParsedRecord<'_>> {
     Ok((keys, o))
 }
 
-fn payload_offset(raw: &[u8]) -> Result<usize> {
+pub(crate) fn payload_offset(raw: &[u8]) -> Result<usize> {
     parse_record(raw).map(|(_, o)| o)
 }
 
@@ -628,6 +628,16 @@ impl WriteTxn {
             .ok_or_else(|| DxError::InvalidArgument("id sequence exhausted".into()))?;
         self.store_info(collection, Some(info));
         Ok(first)
+    }
+
+    /// Makes a table's sequence continue at `next` or later.
+    pub(crate) fn raise_next_id(&mut self, collection: &str, next: u64) -> Result<()> {
+        let mut info = self.info(collection)?;
+        if info.kind == CollectionKind::Table && info.next_id < next {
+            info.next_id = next;
+            self.store_info(collection, Some(info));
+        }
+        Ok(())
     }
 
     /// Inserts or replaces a record. Returns `true` when a record was replaced.

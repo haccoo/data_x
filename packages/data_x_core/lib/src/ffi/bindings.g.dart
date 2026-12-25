@@ -10,6 +10,12 @@ library;
 
 import 'dart:ffi' as ffi;
 
+/// Writes everything committed (including async batches already queued) to `target`
+/// as one database file, encrypted with the same key. Blocks this thread only:
+/// readers and writers carry on.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<ffi.Char>)>()
+external int dx_backup(ffi.Pointer<DxDatabase> db, ffi.Pointer<ffi.Char> target);
+
 /// Verifies every page of the current snapshot (expensive).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxIntegrity>)>()
 external int dx_check_integrity(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxIntegrity> out);
@@ -18,6 +24,11 @@ external int dx_check_integrity(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxIntegr
 /// were active (only possible with `wait == 0`).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Uint8, ffi.Pointer<ffi.Uint8>)>()
 external int dx_checkpoint(ffi.Pointer<DxDatabase> db, int wait, ffi.Pointer<ffi.Uint8> out_done);
+
+/// Returns another handle to the engine of `db`, for use on another thread; close
+/// it like any other. The engine stays open until every handle is closed.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<ffi.Pointer<DxDatabase>>)>()
+external int dx_clone(ffi.Pointer<DxDatabase> db, ffi.Pointer<ffi.Pointer<DxDatabase>> out);
 
 /// Releases a handle. The engine closes (checkpointing the WAL) when the last
 /// handle and the last transaction are gone. Pending async writes finish first.
@@ -185,6 +196,42 @@ external int dx_open(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>)>()
 external int dx_release_memory(ffi.Pointer<DxDatabase> db);
 
+/// Writes every readable record of the closed, damaged database `path` into a new
+/// database `target`, encrypted with the same key (from `options`). Collections get
+/// no indexes: create and backfill them. The damaged files are only read. `*out`
+/// (release with `dx_free`) holds
+/// `u8 collections missing | u32 n | n * (u8 kind | u64 recovered | u64 lost | u32 len | name)`.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<DxOpenOptions>,
+    ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+    ffi.Pointer<ffi.Size>,
+  )
+>()
+external int dx_repair(
+  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<ffi.Char> target,
+  ffi.Pointer<DxOpenOptions> options,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>> out,
+  ffi.Pointer<ffi.Size> out_len,
+);
+
+/// Puts the closed database file `source` in the place of the closed database
+/// `path` in one step; `source` is gone afterwards. Only the key of `options` is
+/// used: the one `source` is encrypted with. With `keep` (may be NULL) the old
+/// files stay under that name. Fails with -5 while `path` is open anywhere.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<DxOpenOptions>, ffi.Pointer<ffi.Char>)
+>()
+external int dx_replace(
+  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<ffi.Char> source,
+  ffi.Pointer<DxOpenOptions> options,
+  ffi.Pointer<ffi.Char> keep,
+);
+
 /// Range scan over a collection; at most `limit` entries after skipping `offset`.
 /// Continue a page by passing the last key as an exclusive bound.
 @ffi.Native<
@@ -213,6 +260,11 @@ external int dx_scan(
   ffi.Pointer<ffi.Pointer<ffi.Uint8>> out_ptr,
   ffi.Pointer<ffi.Size> out_len,
 );
+
+/// Renames the closed database `path` and its WAL to `target`, which must not
+/// exist. Works for damaged files. Fails with -5 while `path` is open anywhere.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
+external int dx_set_aside(ffi.Pointer<ffi.Char> path, ffi.Pointer<ffi.Char> target);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxStats>)>()
 external int dx_stats(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxStats> out);

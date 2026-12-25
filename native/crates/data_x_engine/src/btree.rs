@@ -94,7 +94,7 @@ pub(crate) fn contains<R: PageReader>(r: &R, root: PageId, key: &[u8]) -> Result
     Err(DxError::corrupt("B+Tree is too deep"))
 }
 
-fn read_value<R: PageReader>(r: &R, v: LeafValue<'_>, out: &mut Vec<u8>) -> Result<()> {
+pub(crate) fn read_value<R: PageReader>(r: &R, v: LeafValue<'_>, out: &mut Vec<u8>) -> Result<()> {
     match v {
         LeafValue::Inline(b) => out.extend_from_slice(b),
         LeafValue::Overflow { head, len } => read_overflow(r, head, len, out)?,

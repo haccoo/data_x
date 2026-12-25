@@ -39,6 +39,7 @@ await db.cache.put('cars/1', {'name': 'Red Falcon', 'price': 24000});
 - [Encryption](#encryption)
 - [Durability](#durability)
 - [Testing](#testing)
+- [Backups and damaged files](#backups-and-damaged-files)
 - [Maintenance](#maintenance)
 - [Platforms](#platforms)
 - [How it works](#how-it-works)
@@ -56,6 +57,7 @@ await db.cache.put('cars/1', {'name': 'Red Falcon', 'price': 24000});
 - 🎯 **Type-safe queries.** The query's type tracks its stage: index condition → filter → sort → terminal. Index conditions run inside the engine.
 - 🔗 **Relations like Entity Framework.** Includes can be nested, each level loads in one batch, and relations point back at the same objects.
 - 🔐 **Encryption that covers everything.** Optional AES-256-GCM per page, including keys, indexes and metadata. On Flutter the key is created and stored for you in the Keychain, the Android Keystore, libsecret or DPAPI.
+- 🧰 **Backups and repair.** Copy the database while it is in use, restore a copy in one step, and save every readable record of a damaged file.
 - 📡 **Reactive.** You can watch queries, whole boxes, single keys or single fields as streams.
 - ⚡ **Disk syncs stay off the UI thread.** Small async writes commit in place without a disk sync; large ones, and every sync, run on an engine-owned writer thread with group commit. Compaction runs on a helper isolate.
 - 🚀 **Modern packaging.** The engine is a Dart native asset built by a build hook. There is no CocoaPods and no per-platform CMake or Gradle setup for the engine, and Apple platform code ships as a Swift package.
@@ -150,22 +152,24 @@ Requirements: Dart `^3.14.0`, Flutter `>=3.50.3`, iOS 15, macOS 12, Android API 
 
 ### 1. Define your data
 
-Write plain, immutable classes. Every constructor parameter becomes a stored field of the same name. A class that gets its own table extends `Entity<int>` or `Entity<String>`; other classes need nothing.
+Write plain, immutable classes; every constructor parameter becomes a stored field. A class that gets its own table extends `Entity<int>` or `Entity<String>`, the type of its id. Other classes extend nothing.
 
 ```dart
 // database.dart
 import 'package:data_x_flutter/data_x_flutter.dart';
 
-part 'database.x.dart'; // generated in step 3
+part 'database.x.dart'; // written by step 3
 
+// goes into a table, so it has an id
 class const Car({
-  super.id = 0,                   // 0 = data_x assigns an id
+  super.id = 0,                   // 0 = data_x assigns the next id
   required final String name,
   required final String model,
   final String color = 'unknown', // optional, with a default
   final int? year,                // optional, null when not given
 }) extends Entity<int>;
 
+// one object, no id
 class const Settings({
   final bool darkMode = false,
   final String language = 'en',
@@ -173,24 +177,17 @@ class const Settings({
 });
 ```
 
-Defaults are plain Dart: the constructor is the only place to set them. data_x uses the same defaults for records that were saved before a field existed (see [Schema changes](#schema-changes)).
-
 ### 2. Define the database
 
-In the same file, list what you want to store:
+In the same file, write one class with a getter for everything you want to store:
 
 ```dart
 class Database([final String? path]) extends DataXContext {
   this : super(name: 'app', version: 1, directory: path);
 
-  // a table: many cars, found by id or with queries
-  EntityTable<Car> get cars => table<Car>();
-
-  // a single box: one object, no key
-  SingleBox<Settings> get settings => singleBox<Settings>('settings');
-
-  // a box: many values, each under a key
-  Box<String, dynamic> get cache => box<String, dynamic>('cache');
+  EntityTable<Car> get cars => table<Car>();                             // many cars, with queries
+  SingleBox<Settings> get settings => singleBox<Settings>('settings');   // one object
+  Box<String, dynamic> get cache => box<String, dynamic>('cache');       // many values, each under a key
 
   @override
   void configure(Indexes ix) {
@@ -198,59 +195,103 @@ class Database([final String? path]) extends DataXContext {
   }
 
   @override
-  DataXSchemas get schemas => _schemas;
+  DataXSchemas get schemas => _schemas; // written by step 3
 }
 ```
 
-### 3. Generate and open
+### 3. Generate the code
 
 ```bash
 dart run build_runner build
 ```
 
-```dart
-final db = Database();
-await db.open(); // <app support dir>/app.dx
+This writes `database.x.dart`. Run it again whenever you change a stored class or the database class.
 
-await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
+### 4. Open it and use it
+
+```dart
+final db = Database(); // keep this one object for the whole app
+await db.open();       // creates or opens <app support dir>/app.dx
+
+await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021));
+final cars = await db.cars.query().get();
+print(cars.first.name); // Red Falcon
 ```
 
 `open()` can be called from several places: calls at the same time share one opening, and on an open database it does nothing. If it fails, call it again.
+
+<details>
+<summary><strong>Large project? Make code generation faster</strong></summary>
+
+By default the generator looks at every file of your project. Name the one with your database class in `build.yaml`, next to `pubspec.yaml`:
+
+```yaml
+targets:
+  $default:
+    builders:
+      data_x_generator:data_x:
+        generate_for: [lib/database.dart]
+```
+</details>
 
 ---
 
 ## Tables and queries
 
+### Add, read, change, delete
+
 ```dart
-final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021)); // returns it with its id
-await db.cars.put(car.copyWith(year: 2022));   // same id: replaces the stored one
-await db.cars.update(car.id, (c) => c.copyWith(color: 'red')); // changes the stored one; null if there is none
+// add: put returns the car with its new id
+final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021));
 
-final same = await db.cars.query().getById(car.id);
+// read one, or all
+final same = await db.cars.query().getById(car.id); // null if there is none
 final all = await db.cars.query().get();
-final recent = await db.cars.query().yearGreaterThan(2020).get(); // uses the index on `year`
 
+// change
+await db.cars.update(car.id, (c) => c.copyWith(color: 'red'));
+
+// delete
 await db.cars.delete(car.id);
 ```
 
-A query can combine an index condition, filters and a sort, always in this order:
+There are three ways to write a record:
+
+| Call | Use it to |
+|---|---|
+| `put(car)` | add a car, or replace the whole stored one with the same id |
+| `update(id, (c) => ...)` | change some fields; it works on the record as it is now, so a change made elsewhere is kept |
+| `putIfAbsent(car)` | add a car only if its id is not taken; returns whether it did |
+
+`putAll([...])` and `deleteAll([ids])` write many records in one go. Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
+
+### Find records
+
+A query is built in this order, and every step is optional:
 
 ```dart
 final cars = await db.cars
     .query()
-    .yearBetween(2015, 2025)          // 1. one index condition, runs in the engine
-    .filter((c) => c.color == 'red')  // 2. any number of filters, run in Dart
-    .sortBy((c) => c.name)            // 3. sort, in Dart
-    .get(limit: 20);                  // 4. get / getFirst / count / watch / deleteAll
+    .yearBetween(2015, 2025)          // 1. one index condition: fast, runs in the engine
+    .filter((c) => c.color == 'red')  // 2. any other condition, written in Dart
+    .sortBy((c) => c.name)            // 3. the order
+    .get(limit: 20);                  // 4. what you want: get, getFirst, count, watch or deleteAll
 ```
 
-- Index conditions are generated per index: `xEqualTo`, `xBetween`, `xGreaterThan`, `xLessThan`, `xAny`, `xStartsWith`, `xIsNull`, `xElement…` for list fields, and `idEqualTo`/`idBetween`/… on the primary key.
-- `putAll([...])` and `deleteAll([ids])` write many records in one go.
-- `put` writes the whole record. If your copy may be old, use `update`: it gets the record as it is now, so a change made elsewhere in the meantime is kept.
-- `putIfAbsent(entity)` stores an entity only if its id is not taken yet and tells you which it was (`true` = stored), for example to count something once.
-- `limit` and `skip` are pushed down into the engine whenever nothing has to run in Dart.
-- Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
-- Reads, async ones too, run on the isolate that calls them: a few records take microseconds, but load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.
+Some more examples:
+
+```dart
+final newest = await db.cars.query().yearGreaterThan(2020).getFirst();
+final sedans = await db.cars.query().filter((c) => c.model == 'Sedan').count();
+
+// delete everything that matches
+await db.cars.query().yearLessThan(2000).deleteAll();
+await db.cars.query().filter((c) => c.color == 'unknown').deleteAll();
+```
+
+- **Index conditions** exist for every field you index in `configure`. For `year` they are `yearEqualTo`, `yearBetween`, `yearGreaterThan`, `yearLessThan`, `yearAny` and `yearIsNull`; text fields also have `…StartsWith` and list fields `…Element…`. The id always has them: `idEqualTo`, `idBetween`, ….
+- **Filters** need no index, but look at every record the index condition left.
+- **Reads run on the isolate that calls them**, async ones too. A few records take microseconds; load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.
 
 ### What `configure` can declare
 
@@ -265,40 +306,74 @@ The generator reads the body of `configure`; it never runs. `T` can also be a ba
 
 ## Boxes
 
-Use a `SingleBox` for one object and a `Box` for many values under their own keys. Neither has ids, indexes or queries; use a table for those.
+A box needs no id, index or query. Pick by what you store:
 
-### `SingleBox`: one object
+| You want to store | Declare |
+|---|---|
+| one value | `SingleBox<String>` |
+| one object | `SingleBox<Settings>` |
+| many objects of one class, each under a key | `Box<String, Garage>` |
+| anything under a key | `Box<String, dynamic>` |
 
-Good for settings, the signed-in user or anything else your app has one of:
+The value can be a simple type or a class of yours, in both kinds of box. A class needs no base class; the generator handles it:
 
 ```dart
-final settings = await db.settings.get() ?? const Settings(); // null until something is stored
-await db.settings.put(settings.copyWith(darkMode: true));     // the other fields stay as they are
+class const Garage({required final String address, final int spaces = 0, final List<String> tags = const []});
 
-// read and write in one step, so two changes at the same time cannot overwrite each other
-await db.settings.update((s) => (s ?? const Settings()).copyWith(fontSize: 16));
-
-await db.settings.delete();
+// in Database:
+SingleBox<String> get token => singleBox<String>('token');
+SingleBox<Settings> get settings => singleBox<Settings>('settings');
+Box<String, Garage> get garages => box<String, Garage>('garages');
+Box<String, dynamic> get cache => box<String, dynamic>('cache');
 ```
+
+### `SingleBox`: one value
+
+```dart
+await db.token.put('abc123');
+final token = await db.token.get(); // null until something is stored
+await db.token.delete();
+```
+
+With an object, such as your app's settings:
+
+```dart
+final settings = await db.settings.get() ?? const Settings();
+
+// change one field, the others stay as they are
+await db.settings.update((s) => (s ?? const Settings()).copyWith(darkMode: true));
+```
+
+`update` reads and writes in one step, so two changes at the same time cannot overwrite each other. `s` is null when nothing is stored yet.
 
 ### `Box`: many values under keys
 
-Good for things you look up by key, such as cached server responses. Entries are kept in key order:
+Every value is an object of your class:
+
+```dart
+await db.garages.put('berlin', const Garage(address: 'Hauptstr. 1', spaces: 40));
+await db.garages.putAll({
+  'paris': const Garage(address: 'Rue de Lyon 7', spaces: 25),
+  'rome': const Garage(address: 'Via Appia 3', tags: ['covered']),
+});
+
+final berlin = await db.garages.get('berlin'); // a Garage, or null
+print(berlin?.spaces); // 40
+
+final firstTen = await db.garages.entries(limit: 10); // in key order; also from, to, skip and reverse
+await db.garages.delete('rome');
+```
+
+Or anything, for example cached server responses:
 
 ```dart
 await db.cache.put('cars/1', {'name': 'Red Falcon', 'price': 24000});
-await db.cache.putAll({
-  'cars/2': {'name': 'Blue Whale', 'price': 31000},
-  'updatedAt': DateTime.now(),
-});
+await db.cache.put('updatedAt', DateTime.now());
 
 final cached = await db.cache.get('cars/1');
-final firstTen = await db.cache.entries(limit: 10); // also from, to, skip and reverse
-
-await db.cache.delete('cars/1');
 ```
 
-Keys are `String` or `int`. A `dynamic` box holds `null`, `bool`, `int`, `double`, `String`, `Uint8List`, `DateTime`, `Duration`, `List` and `Map`. If all values have the same type, name it: `Box<String, int>`, or a class of yours as in `Box<int, Note>`.
+Keys are `String` or `int`. A `dynamic` box holds `null`, `bool`, `int`, `double`, `String`, `Uint8List`, `DateTime`, `Duration`, `List` and `Map`.
 
 ## Watching changes
 
@@ -508,6 +583,45 @@ test('stores a car', () async {
 ```
 
 A database with `encryption: .managed` needs the platform's key storage: in unit tests leave the encryption out or pass `.key(...)`, and test `.managed` in an integration test on a device.
+
+## Backups and damaged files
+
+### Back up and restore
+
+```dart
+await db.backupTo('/path/to/backup.dx');    // the app can go on reading and writing
+await db.restoreFrom('/path/to/backup.dx'); // replaces everything with the backup
+```
+
+- **A backup is one file**, an ordinary data_x database with the same encryption key. Every page is checked while it is copied.
+- **A restore checks the backup first.** If it is damaged, has another key or comes from a newer version of your app, `restoreFrom` throws and your current data stays as it is.
+- After a restore the database is open again. Streams from `watch` end, so listen again.
+- With `encryption: .managed` the key never leaves the device, so such a backup can only be restored there.
+
+### When the file is damaged
+
+A failing disk can damage any file. data_x notices it by the checksums and throws a `CorruptionException`; it never deletes or changes the file by itself. To do more than that when `open()` fails, override `onCorruption` in your database class:
+
+```dart
+@override
+Future<CorruptionAction> onCorruption(DamagedDatabase damaged) async {
+  print('${damaged.path}: ${damaged.error}'); // the file is there for you to copy or inspect
+
+  final report = await damaged.repair();      // saves every record that can still be read
+  print('saved ${report.recovered}, lost ${report.lost}');
+  return .retry;                              // open the repaired database
+}
+```
+
+| Return | What happens |
+|---|---|
+| `.fail` (default) | `open()` throws, nothing is changed |
+| `.retry` | opens the file again, after you repaired it or called `restoreFrom` with your last backup |
+| `.startEmpty` | starts with an empty database |
+
+The damaged file is always kept next to the new one, as `app.dx.damaged-<date>`; delete it when you no longer need it. `repair()` cannot work when the list of tables itself is damaged; it then throws and changes nothing.
+
+Damage in a single table may only show up later, in a query. `await db.repair()` does the same for an open database.
 
 ## Maintenance
 

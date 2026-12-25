@@ -19,6 +19,7 @@
 //! # Ok::<(), data_x_engine::DxError>(())
 //! ```
 
+mod backup;
 mod btree;
 mod cache;
 mod catalog;
@@ -32,10 +33,12 @@ mod integrity;
 mod node;
 mod page;
 mod pio;
+mod repair;
 mod txn;
 mod util;
 mod wal;
 
+pub use backup::{replace, set_aside};
 pub use catalog::{CollectionInfo, CollectionKind, IndexInfo, IndexKeys, ReadOps};
 pub use compact::Compaction;
 pub use crypto::EncryptionKey;
@@ -43,4 +46,5 @@ pub use db::{Database, Durability, Options, Stats};
 pub use error::{DxError, Result};
 pub use integrity::IntegrityReport;
 pub use page::{MAX_KEY_LEN, PAGE_SIZE};
+pub use repair::{RepairReport, RepairedCollection, repair};
 pub use txn::{ReadTxn, WriteTxn};

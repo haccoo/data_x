@@ -62,5 +62,6 @@ export 'src/data_x.dart'
         SingleBox;
 export 'src/errors.dart';
 export 'src/native/native.dart' show Bound, CompactionReport, DataXStats, Durability, EncryptionKey, IntegrityReport;
+export 'src/repair.dart' show CorruptionAction, DamagedDatabase, RepairReport;
 export 'src/schema.dart';
 export 'src/version.dart';

@@ -37,4 +37,36 @@ void main() {
     file.writeAsBytesSync(copy);
     await expectLater(open(), throwsA(isA<DataXException>()));
   });
+  testWidgets('a stored key that is damaged for good counts as lost', (_) async {
+    // Where the wrapped keys are files of the app; elsewhere the system keeps them.
+    if (!Platform.isAndroid && !Platform.isWindows) return;
+    final db = await open();
+    await db.box<String, dynamic>('b').put('k', 'v');
+    await db.close();
+    final noBackup = (await DataXFlutter.directories()).noBackup;
+    final keys = Directory('$noBackup${Platform.pathSeparator}data_x_keys').listSync().whereType<File>().toList();
+    final good = [for (final k in keys) k.readAsBytesSync()];
+    void write(List<int> Function(List<int> bytes) change) {
+      for (final (i, k) in keys.indexed) {
+        k.writeAsBytesSync(change([...good[i]]));
+      }
+    }
+
+    try {
+      for (final change in <List<int> Function(List<int>)>[
+        (b) => b..[b.length - 5] ^= 0xff,
+        (b) => b.sublist(0, 6),
+        (b) => [],
+      ]) {
+        write(change);
+        await expectLater(open(), throwsA(isA<KeyLostException>()));
+      }
+    } finally {
+      write((b) => b);
+    }
+    // Nothing was replaced meanwhile.
+    final again = await open();
+    expect(await again.box<String, dynamic>('b').get('k'), 'v');
+    await again.close();
+  });
 }

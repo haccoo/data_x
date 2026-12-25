@@ -144,33 +144,53 @@ impl WalWriter {
 
     /// Opens (recovering committed frames) or initializes the WAL file.
     pub fn recover(file: &File, db_id: u64) -> Result<Recovered> {
-        let len = file.metadata()?.len();
+        if let Some(recovered) = Self::read(file, db_id)? {
+            return Ok(recovered);
+        }
+        // Missing or torn header: a header is only rewritten after the main file
+        // has been synced, so there is nothing to recover. Start a new generation.
+        let writer = WalWriter::fresh(0, 0, db_id);
+        writer.write_header(file)?;
+        file.sync_data()?;
+        Ok(Recovered {
+            writer,
+            index: WalIndex::default(),
+            max_frame: 0,
+            last_txn: None,
+        })
+    }
+
+    /// The header, when it is intact. A read that fails is reported, not taken for
+    /// a torn WAL: starting a new one would drop commits.
+    fn read_header(file: &File) -> Result<Option<[u8; WAL_HEADER]>> {
+        if file.metadata()?.len() < WAL_HEADER as u64 {
+            return Ok(None);
+        }
         let mut h = [0u8; WAL_HEADER];
-        let intact = len >= WAL_HEADER as u64
-            && pio::read_exact_at(file, &mut h, 0).is_ok()
-            && &h[0..8] == WAL_MAGIC
-            && get_u64(&h, 32) == db_id
-            && get_u32(&h, 44) == header_crc(&h);
+        pio::read_exact_at(file, &mut h, 0)?;
+        Ok((&h[0..8] == WAL_MAGIC && get_u32(&h, 44) == header_crc(&h)).then_some(h))
+    }
+
+    /// Id of the database this WAL belongs to, when its header is intact.
+    pub fn stored_db_id(file: &File) -> Result<Option<u64>> {
+        Ok(Self::read_header(file)?.map(|h| get_u64(&h, 32)))
+    }
+
+    /// The committed frames of the WAL of database `db_id`, without changing the
+    /// file; `None` when it is missing, torn or another database's.
+    pub fn read(file: &File, db_id: u64) -> Result<Option<Recovered>> {
+        let Some(h) = Self::read_header(file)?.filter(|h| get_u64(h, 32) == db_id) else {
+            return Ok(None);
+        };
         let version = get_u32(&h, 8);
-        if intact && version != WAL_VERSION {
+        if version != WAL_VERSION {
             // This database's own WAL: it may hold commits this version cannot read.
             return Err(DxError::UnsupportedVersion(version));
         }
-        let header_ok = intact && get_u32(&h, 12) as usize == PAGE_SIZE;
-
-        if !header_ok {
-            // Missing or torn header: a header is only rewritten after the main file
-            // has been synced, so there is nothing to recover. Start a new generation.
-            let writer = WalWriter::fresh(0, 0, db_id);
-            writer.write_header(file)?;
-            file.sync_data()?;
-            return Ok(Recovered {
-                writer,
-                index: WalIndex::default(),
-                max_frame: 0,
-                last_txn: None,
-            });
+        if get_u32(&h, 12) as usize != PAGE_SIZE {
+            return Ok(None);
         }
+        let len = file.metadata()?.len();
 
         let mut writer = WalWriter {
             salt1: get_u32(&h, 20),
@@ -191,9 +211,7 @@ impl WalWriter {
 
         for i in 0..total_frames {
             let off = WAL_HEADER as u64 + i * FRAME_SIZE as u64;
-            if pio::read_exact_at(file, &mut frame_buf, off).is_err() {
-                break;
-            }
+            pio::read_exact_at(file, &mut frame_buf, off)?;
             let (fh, page) = frame_buf.split_at(FRAME_HEADER);
             if get_u32(fh, 8) != writer.salt1 || get_u32(fh, 12) != writer.salt2 {
                 break;
@@ -216,12 +234,12 @@ impl WalWriter {
         }
 
         let max_frame = writer.frames;
-        Ok(Recovered {
+        Ok(Some(Recovered {
             writer,
             index,
             max_frame,
             last_txn,
-        })
+        }))
     }
 
     fn fresh(checkpoint_seq: u32, base: u64, db_id: u64) -> Self {

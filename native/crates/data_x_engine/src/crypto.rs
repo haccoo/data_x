@@ -89,24 +89,6 @@ impl AesGcmCipher {
         Self { aead }
     }
 
-    fn key_check(&self, db_id: u64) -> Result<[u8; KEY_CHECK_LEN]> {
-        let nonce: [u8; NONCE_LEN] = random()?;
-        let mut plain = [0u8; CHECK_PLAIN_LEN];
-        let tag = self
-            .aead
-            .encrypt_inout_detached(
-                &nonce_from(&nonce)?,
-                &check_aad(db_id),
-                InOutBuf::from(&mut plain[..]),
-            )
-            .map_err(|_| DxError::Crypto)?;
-        let mut out = [0u8; KEY_CHECK_LEN];
-        out[..NONCE_LEN].copy_from_slice(&nonce);
-        out[NONCE_LEN..NONCE_LEN + TAG_LEN].copy_from_slice(&tag);
-        out[NONCE_LEN + TAG_LEN..NONCE_LEN + TAG_LEN + CHECK_PLAIN_LEN].copy_from_slice(&plain);
-        Ok(out)
-    }
-
     fn verify_check(&self, db_id: u64, check: &[u8; KEY_CHECK_LEN]) -> Result<()> {
         let mut data = [0u8; CHECK_PLAIN_LEN];
         data.copy_from_slice(&check[NONCE_LEN + TAG_LEN..NONCE_LEN + TAG_LEN + CHECK_PLAIN_LEN]);
@@ -173,6 +155,24 @@ impl PageCipher for AesGcmCipher {
     fn is_encrypted(&self) -> bool {
         true
     }
+
+    fn key_check(&self, db_id: u64) -> Result<[u8; KEY_CHECK_LEN]> {
+        let nonce: [u8; NONCE_LEN] = random()?;
+        let mut plain = [0u8; CHECK_PLAIN_LEN];
+        let tag = self
+            .aead
+            .encrypt_inout_detached(
+                &nonce_from(&nonce)?,
+                &check_aad(db_id),
+                InOutBuf::from(&mut plain[..]),
+            )
+            .map_err(|_| DxError::Crypto)?;
+        let mut out = [0u8; KEY_CHECK_LEN];
+        out[..NONCE_LEN].copy_from_slice(&nonce);
+        out[NONCE_LEN..NONCE_LEN + TAG_LEN].copy_from_slice(&tag);
+        out[NONCE_LEN + TAG_LEN..NONCE_LEN + TAG_LEN + CHECK_PLAIN_LEN].copy_from_slice(&plain);
+        Ok(out)
+    }
 }
 
 /// Header + cipher for a brand-new database.
@@ -205,6 +205,18 @@ pub fn new_header(key: Option<&EncryptionKey>) -> Result<(FileHeader, Box<dyn Pa
     let cipher = AesGcmCipher::new(derive(key, &header.kdf, &header.salt)?);
     header.key_check = cipher.key_check(header.db_id)?;
     Ok((header, Box::new(cipher)))
+}
+
+/// Cipher for a database whose header is lost, for reading what is left of it. The
+/// key cannot be checked; a passphrase is useless without the salt.
+pub fn cipher_without_header(key: Option<&EncryptionKey>) -> Result<Box<dyn PageCipher>> {
+    match key {
+        None => Ok(Box::new(PlainCipher)),
+        Some(EncryptionKey::Raw(k)) => Ok(Box::new(AesGcmCipher::new(*k))),
+        Some(EncryptionKey::Passphrase(_)) => Err(DxError::corrupt(
+            "the header is lost, and with it the salt the passphrase needs",
+        )),
+    }
 }
 
 /// Cipher for an existing database, verifying the key against the header.

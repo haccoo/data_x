@@ -50,9 +50,9 @@ abstract final class DataXFlutter {
     bool manageLifecycle = true,
   }) async {
     final exclude = excludeFromBackup || encryption is ManagedEncryption;
-    final dir = directory ?? await _defaultDirectory(exclude: exclude);
+    final path = await pathOf(name, directory: directory, encryption: encryption, excludeFromBackup: excludeFromBackup);
+    final dir = File(path).parent.path;
     await Directory(dir).create(recursive: true);
-    final path = '$dir${Platform.pathSeparator}$name.dx';
 
     final alias = keyAlias ?? 'data_x/$name';
     var keyLost = false;
@@ -103,6 +103,26 @@ abstract final class DataXFlutter {
     return manageLifecycle ? db.manageLifecycle() : db;
   }
 
+  /// Path of the file [open] uses with these arguments.
+  static Future<String> pathOf(
+    String name, {
+    String? directory,
+    Encryption? encryption,
+    bool excludeFromBackup = false,
+  }) async {
+    final dir = directory ?? await _defaultDirectory(exclude: excludeFromBackup || encryption is ManagedEncryption);
+    return '$dir${Platform.pathSeparator}$name.dx';
+  }
+
+  /// The stored key of a database with [Encryption.managed]; throws a
+  /// [KeyLostException] when there is none.
+  static Future<EncryptionKey> managedKey(String name, {String? keyAlias}) async {
+    final alias = keyAlias ?? 'data_x/$name';
+    final key = await _storedKey(alias, create: false);
+    if (key == null) throw KeyLostException(-200, 'the key "$alias" is not in secure storage');
+    return EncryptionKey.raw(key);
+  }
+
   /// Deletes the files of a closed database and its stored key.
   ///
   /// Without [directory] both default directories are searched.
@@ -147,11 +167,15 @@ abstract final class DataXFlutter {
 Future<void> deleteDatabaseFiles(String name, {String? directory}) async {
   final dirs = directory == null ? await DataXFlutter.directories() : null;
   final candidates = directory != null ? [directory] : {dirs!.support, dirs.noBackup};
+  final leftovers = RegExp('^${RegExp.escape(name)}\\.dx\\.(damaged-|dx-)');
   for (final dir in candidates) {
-    final path = '$dir${Platform.pathSeparator}$name.dx';
-    for (final f in [path, '$path-wal']) {
-      final file = File(f);
-      if (file.existsSync()) await file.delete();
+    if (!Directory(dir).existsSync()) continue;
+    await for (final f in Directory(dir).list(followLinks: false)) {
+      final file = f.uri.pathSegments.last;
+      // Also what repair() and onCorruption kept: it holds the same data.
+      if (f is File && (file == '$name.dx' || file == '$name.dx-wal' || file.startsWith(leftovers))) {
+        await f.delete();
+      }
     }
   }
 }

@@ -13,7 +13,7 @@ extension _FieldCheck on DataX {
     if (schema.fields.isEmpty) return true;
     // Another zone's write transaction is open: a write here would throw.
     if (_active != null && _scope == null) return true;
-    final meta = box<String, Object?>(_metaBox);
+    final meta = box<String, Object?>(metaBox);
     final key = 'fields:${schema.name}';
     final now = jsonEncode([
       for (final f in schema.fields) [f.id, f.name, f.kind, f.nullable],

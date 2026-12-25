@@ -2,11 +2,13 @@ package dev.haccoo.datax
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import java.io.File
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -49,13 +51,25 @@ class DataXFlutterPlugin :
         return File(keyDir, "$name.key")
     }
 
-    private fun masterKey(): SecretKey {
+    /**
+     * The key that wraps the stored ones, or null when there is none. A key that
+     * exists but cannot be read right now throws: a new one under the same name
+     * would replace it, and with it every stored key would be lost.
+     */
+    private fun existingMasterKey(): SecretKey? {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         // An app that stored keys before 0.1.4 keeps its old master key: the
         // stored keys are wrapped with it.
         for (alias in listOf(LEGACY_MASTER_ALIAS, MASTER_ALIAS)) {
-            (store.getKey(alias, null) as? SecretKey)?.let { return it }
+            if (!store.containsAlias(alias)) continue
+            return store.getKey(alias, null) as? SecretKey
+                ?: throw FlutterError("keystore", "the key $alias cannot be read from the Android Keystore", null)
         }
+        return null
+    }
+
+    private fun masterKey(): SecretKey {
+        existingMasterKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec
@@ -68,20 +82,29 @@ class DataXFlutterPlugin :
         return generator.generateKey()
     }
 
+    /**
+     * Null when the key is gone for good: never stored, damaged, or wrapped with a
+     * master key that no longer exists. Any other failure throws (the Keystore may
+     * be unavailable for a moment), so that the two are never confused.
+     */
     @Synchronized
     override fun readKey(alias: String): ByteArray? {
         val file = keyFile(alias)
         if (!file.exists()) return null
         val blob = file.readBytes()
-        if (blob.size <= IV_SIZE) throw FlutterError("key", "stored key $alias is truncated", null)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(TAG_BITS, blob, 0, IV_SIZE))
-        // The alias is authenticated, so a key file cannot be swapped for another.
-        cipher.updateAAD(alias.toByteArray())
+        if (blob.size <= IV_SIZE) return null
+        // Reading never creates a master key: it could not unwrap anything.
+        val master = existingMasterKey() ?: return null
         return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, master, GCMParameterSpec(TAG_BITS, blob, 0, IV_SIZE))
+            // The alias is authenticated, so a key file cannot be swapped for another.
+            cipher.updateAAD(alias.toByteArray())
             cipher.doFinal(blob, IV_SIZE, blob.size - IV_SIZE)
-        } catch (e: Exception) {
-            throw FlutterError("key", "stored key $alias cannot be unwrapped: ${e.message}", null)
+        } catch (_: AEADBadTagException) {
+            null
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            null
         }
     }
 

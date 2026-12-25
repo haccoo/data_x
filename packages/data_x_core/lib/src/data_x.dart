@@ -53,6 +53,15 @@ final class _ChangeSet {
     }
   }
 
+  /// [resolve] for a batch whose results are lost.
+  void resolveUnknown() {
+    final ops = _autoOps;
+    _autoOps = null;
+    for (final (collection, _) in ops ?? const <(String, int)>[]) {
+      all(collection);
+    }
+  }
+
   void _invalidate(_ObjectCache cache) {
     for (final MapEntry(:key, :value) in _byCollection.entries) {
       if (value == null) {
@@ -108,7 +117,10 @@ final class _WriteScope(final NativeTxn txn) {
   bool full = false;
 }
 
-const _metaBox = '__dx_meta';
+typedef _OpenOptions = ({bool create, Durability durability, EncryptionKey? key, int cachePages, int checkpointFrames});
+
+/// The box data_x keeps the version and the list of indexes in.
+const metaBox = '__dx_meta';
 const _versionKey = 'version';
 
 /// A data_x database: Tables (typed entities with indexes and queries) and Boxes
@@ -127,6 +139,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   final _ObjectCache _objects = _ObjectCache();
   _WriteScope? _active;
   Future<void> _writeQueue = Future.value();
+  final Set<Future<void>> _backups = {};
 
   /// Whether this open raised the stored version (see [_checkFields]).
   bool _upgrading = false;
@@ -155,8 +168,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     int cachePages = 0,
     int checkpointFrames = 0,
   }) async {
-    int openIt() => NativeDatabase.openAddress(
-      path,
+    final options = (
       create: create,
       durability: durability,
       key: key,
@@ -164,7 +176,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       checkpointFrames: checkpointFrames,
     );
     // Argon2id takes tens of milliseconds: derive the key off this isolate.
-    final address = key != null && key.isPassphrase ? await Isolate.run(openIt) : openIt();
+    final address = key != null && key.isPassphrase ? await _openOnIsolate(path, options) : _openAddress(path, options);
     final db = DataX._(NativeDatabase.fromAddress(address), path, durability);
     try {
       if (db._needsUpgrade(version)) {
@@ -183,6 +195,20 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     }
     return db;
   }
+
+  // Static: the closure sent to the isolate must not capture [open]'s other
+  // arguments ([onUpgrade] holds the whole context, which cannot be sent).
+  static Future<int> _openOnIsolate(String path, _OpenOptions options) =>
+      Isolate.run(() => _openAddress(path, options));
+
+  static int _openAddress(String path, _OpenOptions o) => NativeDatabase.openAddress(
+    path,
+    create: o.create,
+    durability: o.durability,
+    key: o.key,
+    cachePages: o.cachePages,
+    checkpointFrames: o.checkpointFrames,
+  );
 
   /// Synchronous [open]; [onUpgrade] must complete synchronously.
   static DataX openSync(
@@ -262,7 +288,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 
   /// The stored version (null for a new database); throws when it is newer than [version].
   int? _storedVersion(int version) {
-    final stored = box<String, Object?>(_metaBox).getSync(_versionKey) as int?;
+    final stored = box<String, Object?>(metaBox).getSync(_versionKey) as int?;
     if (stored != null && stored > version) {
       throw UnsupportedVersionException(
         -4,
@@ -273,12 +299,12 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   }
 
   void _storeVersion(int version) {
-    final meta = box<String, Object?>(_metaBox);
+    final meta = box<String, Object?>(metaBox);
     if (meta.getSync(_versionKey) != version) meta.putSync(_versionKey, version);
   }
 
   /// Schema version stored in the database.
-  int get version => box<String, Object?>(_metaBox).getSync(_versionKey) as int? ?? 0;
+  int get version => box<String, Object?>(metaBox).getSync(_versionKey) as int? ?? 0;
 
   bool get isClosed => _native.isClosed;
 
@@ -436,6 +462,13 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       }
     }
     return _native.writeAsync(batch.bytes).then((r) {
+      final unsynced = r.unsynced;
+      if (unsynced != null) {
+        // The data is there for every reader, so watchers hear about it; which
+        // ids were assigned is not known.
+        _committed(r.baseTxn, r.txn, changes..resolveUnknown());
+        throw unsynced;
+      }
       _committed(r.baseTxn, r.txn, changes..resolve(r.results));
       return r.results;
     });
@@ -491,8 +524,12 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     }
     _dropCachedRead();
     // A group-committed fsync.
-    if (durability == .full || scope.full) await _native.writeAsync(Uint8List(0), sync: true);
-    _committed(base, txn, scope.changes);
+    try {
+      if (durability == .full || scope.full) await _native.writeAsync(Uint8List(0), sync: true);
+    } finally {
+      // Committed even when the fsync failed.
+      _committed(base, txn, scope.changes);
+    }
     return r;
   }
 
@@ -565,7 +602,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   /// after `onUpgrade` finds the difference and rebuilds them as unique.
   Map<String, int> _reconcile<T>(EntitySchema<T> schema) {
     final regKey = 'idx:${schema.name}';
-    final meta = box<String, Object?>(_metaBox);
+    final meta = box<String, Object?>(metaBox);
     final stored = <String, ({int id, String fingerprint, bool unique})>{
       for (final e in (meta.getSync(regKey) as List<Object?>? ?? const []).cast<List<Object?>>())
         e[0] as String: (id: e[1] as int, fingerprint: e[2] as String, unique: e[3] as bool),
@@ -693,6 +730,27 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     return _native.compact();
   }
 
+  /// Writes a copy of the database to the file [path], replacing one there: the
+  /// state at this moment, with every write called before. Reads and writes go on
+  /// meanwhile; the work runs on a helper isolate.
+  ///
+  /// The backup is an ordinary data_x database, encrypted with the same key.
+  /// Every page is checked on the way, so a damaged database throws a
+  /// [CorruptionException] and an existing backup stays as it was.
+  Future<void> backupTo(String path) async {
+    if (_scope != null) throw StateError('data_x: backupTo inside a write transaction');
+    final backup = _writeQueue.then((_) => _backupOnIsolate(_native.cloneAddress(), path));
+    _backups.add(backup);
+    try {
+      await backup;
+    } finally {
+      _backups.remove(backup);
+    }
+  }
+
+  static Future<void> _backupOnIsolate(int address, String path) =>
+      Isolate.run(() => NativeDatabase.backupAndClose(address, path));
+
   void _noTransaction(String what) {
     if (_scope != null || _active != null) throw StateError('data_x: $what inside a write transaction');
   }
@@ -706,10 +764,11 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     _native.releaseMemory();
   }
 
-  /// Waits for pending writes, then closes.
+  /// Waits for pending writes and backups, then closes.
   Future<void> close() async {
     if (_native.isClosed) return;
     await _writeQueue;
+    await Future.wait([for (final b in _backups) b.then((_) {}, onError: (_) {})]);
     _dropCachedRead();
     _objects.clear();
     await _native.close();
@@ -720,6 +779,18 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     _dropCachedRead();
     _native.closeSync();
     _changes.close();
+  }
+}
+
+/// Checks every page of the closed database [path], and that [version] can open
+/// it; throws otherwise.
+void verifyDatabaseFile(String path, EncryptionKey? key, int version) {
+  final db = DataX._(NativeDatabase.open(path, create: false, key: key), path, .normal);
+  try {
+    db.checkIntegrity();
+    db._storedVersion(version);
+  } finally {
+    db._closeNow();
   }
 }
 

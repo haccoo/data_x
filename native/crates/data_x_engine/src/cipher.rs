@@ -3,6 +3,7 @@
 //! cipher (see `crypto` module) encrypts and authenticates the page body.
 
 use crate::error::{DxError, Result};
+use crate::header::KEY_CHECK_LEN;
 use crate::page::{PAGE_SIZE, PageId, USABLE, get_u32, put_u32};
 
 pub trait PageCipher: Send + Sync {
@@ -11,6 +12,8 @@ pub trait PageCipher: Send + Sync {
     /// Verifies the trailer and restores the plain body in place.
     fn open(&self, id: PageId, page: &mut [u8; PAGE_SIZE]) -> Result<()>;
     fn is_encrypted(&self) -> bool;
+    /// The header's key-check block for a file with this id (zeros without a key).
+    fn key_check(&self, db_id: u64) -> Result<[u8; KEY_CHECK_LEN]>;
 }
 
 /// No encryption: CRC32 over `page_id || body`, stored in the first 4 trailer bytes.
@@ -44,5 +47,9 @@ impl PageCipher for PlainCipher {
 
     fn is_encrypted(&self) -> bool {
         false
+    }
+
+    fn key_check(&self, _db_id: u64) -> Result<[u8; KEY_CHECK_LEN]> {
+        Ok([0; KEY_CHECK_LEN])
     }
 }

@@ -204,7 +204,7 @@ pub(crate) fn write<T>(m: &RwLock<T>) -> Result<RwLockWriteGuard<'_, T>> {
         .map_err(|_| DxError::corrupt("internal lock poisoned by an earlier panic"))
 }
 
-fn wal_path(path: &Path) -> PathBuf {
+pub(crate) fn wal_path(path: &Path) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
     p.push("-wal");
     PathBuf::from(p)
@@ -228,7 +228,11 @@ impl Database {
         }
 
         let mut hp = new_page();
-        pio::read_exact_at(&file, &mut hp[..], 0).map_err(|_| DxError::NotADatabase)?;
+        pio::read_exact_at(&file, &mut hp[..], 0).map_err(|e| match e.kind() {
+            std::io::ErrorKind::UnexpectedEof => DxError::NotADatabase,
+            // The disk could not be read: that says nothing about the file.
+            _ => DxError::Io(e),
+        })?;
         let header = FileHeader::decode(&mut hp)?;
         let cipher = crypto::cipher_for(&header, options.key.as_ref())?;
 
@@ -329,9 +333,7 @@ impl Database {
     /// Starts the write transaction, waiting until the current writer finishes.
     pub fn begin_write(&self) -> Result<WriteTxn> {
         if self.shared.poisoned.load(Ordering::Acquire) {
-            return Err(DxError::corrupt(
-                "a previous fsync failed; reopen the database",
-            ));
+            return Err(DxError::SyncFailed);
         }
         self.shared.acquire_writer()?;
         self.writer_txn()
@@ -341,9 +343,7 @@ impl Database {
     /// (never blocks the caller); `None` when another writer holds it.
     pub fn try_begin_write(&self) -> Result<Option<WriteTxn>> {
         if self.shared.poisoned.load(Ordering::Acquire) {
-            return Err(DxError::corrupt(
-                "a previous fsync failed; reopen the database",
-            ));
+            return Err(DxError::SyncFailed);
         }
         if !self.shared.try_acquire_writer()? {
             return Ok(None);
@@ -429,7 +429,7 @@ pub struct Stats {
 }
 
 /// Writes a new, empty database atomically (temp file + rename).
-fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()> {
+pub(crate) fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()> {
     let (header, cipher) = crypto::new_header(key)?;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".dx-tmp");
@@ -470,6 +470,12 @@ fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()> {
     // A WAL left by a deleted database would be rejected by db_id anyway; remove it.
     let _ = fs::remove_file(wal_path(path));
     fs::rename(&tmp, path)?;
+    sync_dir(path);
+    Ok(())
+}
+
+/// Makes renames in the directory of `path` durable (Windows needs nothing).
+pub(crate) fn sync_dir(path: &Path) {
     #[cfg(unix)]
     if let Some(dir) = path.parent() {
         let dir = if dir.as_os_str().is_empty() {
@@ -481,20 +487,40 @@ fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()> {
             let _ = d.sync_all();
         }
     }
-    Ok(())
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 impl Shared {
     /// Reads the version of page `id` visible at `max_frame`, through the cache.
     pub fn read_page(&self, id: PageId, max_frame: u64) -> Result<SharedPage> {
-        let (version, base) = {
-            let st = read(&self.state)?;
-            (st.index.lookup(id, max_frame).unwrap_or(MAIN_FILE), st.base)
-        };
+        let (version, base) = self.locate(id, max_frame)?;
         if let Some(p) = lock(&self.cache)?.get(id, version) {
             return Ok(p);
         }
         let mut buf = new_page();
+        self.load(id, version, base, &mut buf)?;
+        let shared: SharedPage = Arc::from(buf);
+        lock(&self.cache)?.insert(id, version, Arc::clone(&shared));
+        Ok(shared)
+    }
+
+    /// [`Self::read_page`] into `buf`, past the cache (which a scan of the whole
+    /// file would empty).
+    pub fn load_page(&self, id: PageId, max_frame: u64, buf: &mut [u8; PAGE_SIZE]) -> Result<()> {
+        let (version, base) = self.locate(id, max_frame)?;
+        self.load(id, version, base, buf)
+    }
+
+    /// Where the version of page `id` visible at `max_frame` is: its WAL frame or
+    /// `MAIN_FILE`, and the base of the WAL generation.
+    fn locate(&self, id: PageId, max_frame: u64) -> Result<(u64, u64)> {
+        let st = read(&self.state)?;
+        let version = st.index.lookup(id, max_frame).unwrap_or(MAIN_FILE);
+        Ok((version, st.base))
+    }
+
+    fn load(&self, id: PageId, version: u64, base: u64, buf: &mut [u8; PAGE_SIZE]) -> Result<()> {
         if version == MAIN_FILE {
             pio::read_exact_at(&self.file, &mut buf[..], id as u64 * PAGE_SIZE as u64).map_err(
                 |e| match e.kind() {
@@ -511,10 +537,7 @@ impl Shared {
                 WalWriter::payload_offset(base, version),
             )?;
         }
-        self.cipher.open(id, &mut buf)?;
-        let shared: SharedPage = Arc::from(buf);
-        lock(&self.cache)?.insert(id, version, Arc::clone(&shared));
-        Ok(shared)
+        self.cipher.open(id, buf)
     }
 
     /// Registers a reader and returns its snapshot (meta, last visible frame).

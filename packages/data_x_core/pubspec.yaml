@@ -1,6 +1,6 @@
 name: data_x_core
 description: "Pure Dart core of data_x, a NoSQL database with a Rust engine: FFI bindings, binary codec, Table and Box APIs."
-version: 0.3.0
+version: 0.4.0
 homepage: "https://haccoo.dev"
 repository: "https://github.com/haccoo/data_x/tree/main/packages/data_x_core"
 issue_tracker: "https://github.com/haccoo/data_x/issues"

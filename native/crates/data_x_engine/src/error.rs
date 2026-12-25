@@ -42,6 +42,9 @@ pub enum DxError {
     Crypto,
     #[error("database is closed")]
     Closed,
+    /// The file itself is intact as of its last successful fsync.
+    #[error("an earlier fsync failed, so nothing more is written; close and reopen the database")]
+    SyncFailed,
 }
 
 impl DxError {
@@ -67,6 +70,7 @@ impl DxError {
             DxError::InvalidArgument(_) => -17,
             DxError::Crypto => -18,
             DxError::Closed => -19,
+            DxError::SyncFailed => -20,
         }
     }
 

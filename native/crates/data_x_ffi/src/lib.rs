@@ -40,7 +40,7 @@ pub use ops::*;
 use writer::AsyncWriter;
 
 // ---------------------------------------------------------------------------------
-// Status codes (engine errors keep their `DxError::code()`, -1 ..= -19)
+// Status codes (engine errors keep their `DxError::code()`, -1 ..= -20)
 // ---------------------------------------------------------------------------------
 
 pub const DX_OK: i32 = 0;
@@ -253,6 +253,35 @@ fn canonical(path: &Path) -> PathBuf {
     }
 }
 
+/// SAFETY: `path` is null or a NUL-terminated string.
+unsafe fn path_of(path: *const c_char) -> FfiResult<PathBuf> {
+    if path.is_null() {
+        return Err(FfiError::new(DX_ERR_NULL, "null path"));
+    }
+    // SAFETY: checked non-null; NUL-terminated by the caller.
+    let path = unsafe { CStr::from_ptr(path) };
+    path.to_str()
+        .map(PathBuf::from)
+        .map_err(|_| FfiError::new(DX_ERR_UTF8, "path is not UTF-8"))
+}
+
+/// The key in `o`. SAFETY: key/key_len describe readable memory.
+unsafe fn key_of(o: &DxOpenOptions) -> FfiResult<Option<EncryptionKey>> {
+    // SAFETY: forwarded caller guarantee.
+    let key = unsafe { bytes(o.key, o.key_len) }?;
+    Ok(match o.key_kind {
+        DX_KEY_NONE => None,
+        DX_KEY_RAW => {
+            let raw: [u8; 32] = key.try_into().map_err(|_| {
+                FfiError::from(DxError::InvalidArgument("raw keys must be 32 bytes".into()))
+            })?;
+            Some(EncryptionKey::Raw(raw))
+        }
+        DX_KEY_PASSPHRASE => Some(EncryptionKey::Passphrase(key.to_vec())),
+        k => return Err(DxError::InvalidArgument(format!("unknown key kind {k}")).into()),
+    })
+}
+
 /// Opens (or creates) a database. Opening the same path again in this process
 /// returns another handle to the same engine instance; the key must match.
 #[unsafe(no_mangle)]
@@ -266,24 +295,11 @@ pub unsafe extern "C" fn dx_open(
             return Err(FfiError::new(DX_ERR_NULL, "null argument"));
         }
         // SAFETY: checked non-null; caller passes a NUL-terminated string and options.
-        let (path, o) = unsafe { (CStr::from_ptr(path), &*options) };
-        let path = PathBuf::from(
-            path.to_str()
-                .map_err(|_| FfiError::new(DX_ERR_UTF8, "path is not UTF-8"))?,
-        );
+        let (path, o) = unsafe { (path_of(path)?, &*options) };
+        // SAFETY: forwarded caller guarantee.
+        let key = unsafe { key_of(o) }?;
         // SAFETY: caller guarantees key/key_len describe readable memory.
         let key_bytes = unsafe { bytes(o.key, o.key_len) }?;
-        let key = match o.key_kind {
-            DX_KEY_NONE => None,
-            DX_KEY_RAW => {
-                let raw: [u8; 32] = key_bytes.try_into().map_err(|_| {
-                    FfiError::from(DxError::InvalidArgument("raw keys must be 32 bytes".into()))
-                })?;
-                Some(EncryptionKey::Raw(raw))
-            }
-            DX_KEY_PASSPHRASE => Some(EncryptionKey::Passphrase(key_bytes.to_vec())),
-            k => return Err(DxError::InvalidArgument(format!("unknown key kind {k}")).into()),
-        };
         let mut material = key.as_ref().map(|_| {
             let mut m = vec![o.key_kind];
             m.extend_from_slice(key_bytes);
@@ -474,6 +490,136 @@ pub unsafe extern "C" fn dx_compact(db: *mut DxDatabase, out: *mut DxCompaction)
                 },
             )?;
         }
+        Ok(DX_OK)
+    })
+}
+
+/// Returns another handle to the engine of `db`, for use on another thread; close
+/// it like any other. The engine stays open until every handle is closed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_clone(db: *mut DxDatabase, out: *mut *mut DxDatabase) -> i32 {
+    guard(|| {
+        // SAFETY: live handle from dx_open.
+        let db = unsafe { handle(db) }?;
+        if out.is_null() {
+            return Err(FfiError::new(DX_ERR_NULL, "null output pointer"));
+        }
+        let clone = DxDatabase {
+            handle: Arc::clone(&db.handle),
+            out: Vec::new(),
+        };
+        write_val(out, Box::into_raw(Box::new(clone)))?;
+        Ok(DX_OK)
+    })
+}
+
+/// Writes everything committed (including async batches already queued) to `target`
+/// as one database file, encrypted with the same key. Blocks this thread only:
+/// readers and writers carry on.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_backup(db: *mut DxDatabase, target: *const c_char) -> i32 {
+    guard(|| {
+        // SAFETY: live handle from dx_open and a NUL-terminated string.
+        let (db, target) = unsafe { (handle(db)?, path_of(target)?) };
+        let inflight = db
+            .handle
+            .writer
+            .lock()
+            .map_err(|_| FfiError::new(DX_ERR_PANIC, "writer lock poisoned"))?
+            .as_ref()
+            .map(AsyncWriter::inflight);
+        if let Some(i) = inflight {
+            i.wait_idle();
+        }
+        db.handle.db.backup(target)?;
+        Ok(DX_OK)
+    })
+}
+
+/// Puts the closed database file `source` in the place of the closed database
+/// `path` in one step; `source` is gone afterwards. Only the key of `options` is
+/// used: the one `source` is encrypted with. With `keep` (may be NULL) the old
+/// files stay under that name. Fails with -5 while `path` is open anywhere.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_replace(
+    path: *const c_char,
+    source: *const c_char,
+    options: *const DxOpenOptions,
+    keep: *const c_char,
+) -> i32 {
+    guard(|| {
+        // SAFETY: the caller passes NUL-terminated strings and valid options.
+        let (path, source, o) = unsafe { (path_of(path)?, path_of(source)?, options.as_ref()) };
+        let o = o.ok_or_else(|| FfiError::new(DX_ERR_NULL, "null options"))?;
+        // SAFETY: forwarded caller guarantees.
+        let key = unsafe { key_of(o) }?;
+        let keep = if keep.is_null() {
+            None
+        } else {
+            // SAFETY: checked non-null; NUL-terminated by the caller.
+            Some(unsafe { path_of(keep) }?)
+        };
+        let _registry = no_opening()?;
+        data_x_engine::replace(path, source, key.as_ref(), keep.as_deref())?;
+        Ok(DX_OK)
+    })
+}
+
+/// Renames the closed database `path` and its WAL to `target`, which must not
+/// exist. Works for damaged files. Fails with -5 while `path` is open anywhere.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_set_aside(path: *const c_char, target: *const c_char) -> i32 {
+    guard(|| {
+        // SAFETY: the caller passes NUL-terminated strings.
+        let (path, target) = unsafe { (path_of(path)?, path_of(target)?) };
+        let _registry = no_opening()?;
+        data_x_engine::set_aside(path, target)?;
+        Ok(DX_OK)
+    })
+}
+
+/// Holds the registry, so that no database is opened in this process while files
+/// are swapped (an open in between would keep serving the old file).
+fn no_opening() -> FfiResult<std::sync::MutexGuard<'static, HashMap<PathBuf, Weak<DbHandle>>>> {
+    REGISTRY
+        .lock()
+        .map_err(|_| FfiError::new(DX_ERR_PANIC, "registry poisoned"))
+}
+
+/// Writes every readable record of the closed, damaged database `path` into a new
+/// database `target`, encrypted with the same key (from `options`). Collections get
+/// no indexes: create and backfill them. The damaged files are only read. `*out`
+/// (release with `dx_free`) holds
+/// `u8 collections missing | u32 n | n * (u8 kind | u64 recovered | u64 lost | u32 len | name)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_repair(
+    path: *const c_char,
+    target: *const c_char,
+    options: *const DxOpenOptions,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guard(|| {
+        if out.is_null() || out_len.is_null() {
+            return Err(FfiError::new(DX_ERR_NULL, "null output pointer"));
+        }
+        // SAFETY: the caller passes NUL-terminated strings and valid options.
+        let (path, target, o) = unsafe { (path_of(path)?, path_of(target)?, options.as_ref()) };
+        let o = o.ok_or_else(|| FfiError::new(DX_ERR_NULL, "null options"))?;
+        // SAFETY: forwarded caller guarantees.
+        let key = unsafe { key_of(o) }?;
+        let report = data_x_engine::repair(path, target, key.as_ref())?;
+        let mut b = vec![u8::from(report.collections_missing)];
+        b.extend_from_slice(&(report.collections.len() as u32).to_le_bytes());
+        for c in &report.collections {
+            b.push(c.kind as u8);
+            b.extend_from_slice(&c.recovered.to_le_bytes());
+            b.extend_from_slice(&c.lost.to_le_bytes());
+            b.extend_from_slice(&(c.name.len() as u32).to_le_bytes());
+            b.extend_from_slice(c.name.as_bytes());
+        }
+        write_val(out_len, b.len())?;
+        write_val(out, Box::into_raw(b.into_boxed_slice()).cast::<u8>())?;
         Ok(DX_OK)
     })
 }
@@ -1108,7 +1254,8 @@ pub unsafe extern "C" fn dx_write_now(
 /// Completion callback for [`dx_write_async`]. On success `status == DX_OK`,
 /// `result` holds one `u64` per op and `base_txn` / `txn_id` are the
 /// transaction ids before and after the commit (equal when nothing changed);
-/// on failure `result` holds a UTF-8 message. Release `result` with
+/// on failure `result` holds a UTF-8 message, and the ids differ when the batch
+/// was committed (readers see it) but its fsync failed. Release `result` with
 /// `dx_free(result, result_len)`.
 pub type DxWriteCallback = extern "C" fn(
     request_id: i64,

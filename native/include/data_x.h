@@ -151,6 +151,39 @@ int32_t dx_release_memory(struct DxDatabase *db);
 // at the end until active readers (of any handle) have finished.
 int32_t dx_compact(struct DxDatabase *db, struct DxCompaction *out);
 
+// Returns another handle to the engine of `db`, for use on another thread; close
+// it like any other. The engine stays open until every handle is closed.
+int32_t dx_clone(struct DxDatabase *db, struct DxDatabase **out);
+
+// Writes everything committed (including async batches already queued) to `target`
+// as one database file, encrypted with the same key. Blocks this thread only:
+// readers and writers carry on.
+int32_t dx_backup(struct DxDatabase *db, const char *target);
+
+// Puts the closed database file `source` in the place of the closed database
+// `path` in one step; `source` is gone afterwards. Only the key of `options` is
+// used: the one `source` is encrypted with. With `keep` (may be NULL) the old
+// files stay under that name. Fails with -5 while `path` is open anywhere.
+int32_t dx_replace(const char *path,
+                   const char *source,
+                   const struct DxOpenOptions *options,
+                   const char *keep);
+
+// Renames the closed database `path` and its WAL to `target`, which must not
+// exist. Works for damaged files. Fails with -5 while `path` is open anywhere.
+int32_t dx_set_aside(const char *path, const char *target);
+
+// Writes every readable record of the closed, damaged database `path` into a new
+// database `target`, encrypted with the same key (from `options`). Collections get
+// no indexes: create and backfill them. The damaged files are only read. `*out`
+// (release with `dx_free`) holds
+// `u8 collections missing | u32 n | n * (u8 kind | u64 recovered | u64 lost | u32 len | name)`.
+int32_t dx_repair(const char *path,
+                  const char *target,
+                  const struct DxOpenOptions *options,
+                  uint8_t **out,
+                  size_t *out_len);
+
 // Verifies every page of the current snapshot (expensive).
 int32_t dx_check_integrity(struct DxDatabase *db, struct DxIntegrity *out);
 

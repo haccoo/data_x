@@ -49,6 +49,7 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
   String emit() {
     final tableTypes = <ClassElement>[];
     final boxTypes = <ClassElement>{};
+    var hasBoxes = false; // also of values that need no codec
     for (final g in context.getters) {
       final t = g.returnType;
       if (t is! InterfaceType) continue;
@@ -59,13 +60,14 @@ final class _ContextGenerator(final ClassElement context, final IndexConfig conf
         }
         tableTypes.add(e.element as ClassElement);
       } else if (isCore(t.element, 'Box') || isCore(t.element, 'SingleBox')) {
+        hasBoxes = true;
         final v = t.typeArguments.last;
         if (v is InterfaceType && v.element is ClassElement && !v.element.library.isInSdk) {
           boxTypes.add(v.element as ClassElement);
         }
       }
     }
-    if (tableTypes.isEmpty && boxTypes.isEmpty) {
+    if (tableTypes.isEmpty && !hasBoxes) {
       throw InvalidGenerationSourceError(
         '${context.name} declares no tables or boxes: add getters like `EntityTable<Car> get cars => table<Car>();`',
         element: context,

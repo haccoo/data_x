@@ -38,22 +38,24 @@ Requirements: Dart `^3.14.0`.
 
 ### 1. Define your data
 
-Write plain, immutable classes. Every constructor parameter becomes a stored field of the same name. A class that gets its own table extends `Entity<int>` or `Entity<String>`; other classes need nothing.
+Write plain, immutable classes; every constructor parameter becomes a stored field. A class that gets its own table extends `Entity<int>` or `Entity<String>`, the type of its id. Other classes extend nothing.
 
 ```dart
 // database.dart
 import 'package:data_x_flutter/data_x_flutter.dart';
 
-part 'database.x.dart'; // generated in step 3
+part 'database.x.dart'; // written by step 3
 
+// goes into a table, so it has an id
 class const Car({
-  super.id = 0,                   // 0 = data_x assigns an id
+  super.id = 0,                   // 0 = data_x assigns the next id
   required final String name,
   required final String model,
   final String color = 'unknown', // optional, with a default
   final int? year,                // optional, null when not given
 }) extends Entity<int>;
 
+// one object, no id
 class const Settings({
   final bool darkMode = false,
   final String language = 'en',
@@ -61,24 +63,17 @@ class const Settings({
 });
 ```
 
-Defaults are plain Dart: the constructor is the only place to set them. data_x uses the same defaults for records that were saved before a field existed.
-
 ### 2. Define the database
 
-In the same file, list what you want to store:
+In the same file, write one class with a getter for everything you want to store:
 
 ```dart
 class Database([final String? path]) extends DataXContext {
   this : super(name: 'app', version: 1, directory: path);
 
-  // a table: many cars, found by id or with queries
-  EntityTable<Car> get cars => table<Car>();
-
-  // a single box: one object, no key
-  SingleBox<Settings> get settings => singleBox<Settings>('settings');
-
-  // a box: many values, each under a key
-  Box<String, dynamic> get cache => box<String, dynamic>('cache');
+  EntityTable<Car> get cars => table<Car>();                             // many cars, with queries
+  SingleBox<Settings> get settings => singleBox<Settings>('settings');   // one object
+  Box<String, dynamic> get cache => box<String, dynamic>('cache');       // many values, each under a key
 
   @override
   void configure(Indexes ix) {
@@ -86,59 +81,103 @@ class Database([final String? path]) extends DataXContext {
   }
 
   @override
-  DataXSchemas get schemas => _schemas;
+  DataXSchemas get schemas => _schemas; // written by step 3
 }
 ```
 
-### 3. Generate and open
+### 3. Generate the code
 
 ```bash
 dart run build_runner build
 ```
 
-```dart
-final db = Database();
-await db.open(); // <app support dir>/app.dx
+This writes `database.x.dart`. Run it again whenever you change a stored class or the database class.
 
-await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
+### 4. Open it and use it
+
+```dart
+final db = Database(); // keep this one object for the whole app
+await db.open();       // creates or opens <app support dir>/app.dx
+
+await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021));
+final cars = await db.cars.query().get();
+print(cars.first.name); // Red Falcon
 ```
 
 `open()` can be called from several places: calls at the same time share one opening, and on an open database it does nothing. If it fails, call it again.
+
+<details>
+<summary><strong>Large project? Make code generation faster</strong></summary>
+
+By default the generator looks at every file of your project. Name the one with your database class in `build.yaml`, next to `pubspec.yaml`:
+
+```yaml
+targets:
+  $default:
+    builders:
+      data_x_generator:data_x:
+        generate_for: [lib/database.dart]
+```
+</details>
 
 ---
 
 ## Tables and queries
 
+### Add, read, change, delete
+
 ```dart
-final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021)); // returns it with its id
-await db.cars.put(car.copyWith(year: 2022));   // same id: replaces the stored one
-await db.cars.update(car.id, (c) => c.copyWith(color: 'red')); // changes the stored one; null if there is none
+// add: put returns the car with its new id
+final car = await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan', year: 2021));
 
-final same = await db.cars.query().getById(car.id);
+// read one, or all
+final same = await db.cars.query().getById(car.id); // null if there is none
 final all = await db.cars.query().get();
-final recent = await db.cars.query().yearGreaterThan(2020).get(); // uses the index on `year`
 
+// change
+await db.cars.update(car.id, (c) => c.copyWith(color: 'red'));
+
+// delete
 await db.cars.delete(car.id);
 ```
 
-A query can combine an index condition, filters and a sort, always in this order:
+There are three ways to write a record:
+
+| Call | Use it to |
+|---|---|
+| `put(car)` | add a car, or replace the whole stored one with the same id |
+| `update(id, (c) => ...)` | change some fields; it works on the record as it is now, so a change made elsewhere is kept |
+| `putIfAbsent(car)` | add a car only if its id is not taken; returns whether it did |
+
+`putAll([...])` and `deleteAll([ids])` write many records in one go. Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
+
+### Find records
+
+A query is built in this order, and every step is optional:
 
 ```dart
 final cars = await db.cars
     .query()
-    .yearBetween(2015, 2025)          // 1. one index condition, runs in the engine
-    .filter((c) => c.color == 'red')  // 2. any number of filters, run in Dart
-    .sortBy((c) => c.name)            // 3. sort, in Dart
-    .get(limit: 20);                  // 4. get / getFirst / count / watch / deleteAll
+    .yearBetween(2015, 2025)          // 1. one index condition: fast, runs in the engine
+    .filter((c) => c.color == 'red')  // 2. any other condition, written in Dart
+    .sortBy((c) => c.name)            // 3. the order
+    .get(limit: 20);                  // 4. what you want: get, getFirst, count, watch or deleteAll
 ```
 
-- Index conditions are generated per index: `xEqualTo`, `xBetween`, `xGreaterThan`, `xLessThan`, `xAny`, `xStartsWith`, `xIsNull`, `xElement…` for list fields, and `idEqualTo`/`idBetween`/… on the primary key.
-- `putAll([...])` and `deleteAll([ids])` write many records in one go.
-- `put` writes the whole record. If your copy may be old, use `update`: it gets the record as it is now, so a change made elsewhere in the meantime is kept.
-- `putIfAbsent(entity)` stores an entity only if its id is not taken yet and tells you which it was (`true` = stored), for example to count something once.
-- `limit` and `skip` are pushed down into the engine whenever nothing has to run in Dart.
-- Every async method has a `…Sync` twin (`getSync`, `putSync`, …).
-- Reads, async ones too, run on the isolate that calls them: a few records take microseconds, but load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.
+Some more examples:
+
+```dart
+final newest = await db.cars.query().yearGreaterThan(2020).getFirst();
+final sedans = await db.cars.query().filter((c) => c.model == 'Sedan').count();
+
+// delete everything that matches
+await db.cars.query().yearLessThan(2000).deleteAll();
+await db.cars.query().filter((c) => c.color == 'unknown').deleteAll();
+```
+
+- **Index conditions** exist for every field you index in `configure`. For `year` they are `yearEqualTo`, `yearBetween`, `yearGreaterThan`, `yearLessThan`, `yearAny` and `yearIsNull`; text fields also have `…StartsWith` and list fields `…Element…`. The id always has them: `idEqualTo`, `idBetween`, ….
+- **Filters** need no index, but look at every record the index condition left.
+- **Reads run on the isolate that calls them**, async ones too. A few records take microseconds; load a very large result page by page (`limit`, `skip`) or in another isolate, which can open the same database.
 
 ### What `configure` can declare
 

@@ -6,6 +6,28 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## Unreleased
+
+### Engine
+- Backup, restore and repair of database files (see Dart).
+- After a failed disk sync, later writes say so instead of reporting a corrupted file; reopening the database clears it.
+- A disk error while opening is reported as such. Before, it could be taken for a file that is not a database, or for the end of the write-ahead log.
+
+### Dart
+- `db.backupTo(path)` writes a checked copy of the database to one file while it is in use, and `db.restoreFrom(path)` replaces everything with it. A backup that cannot be used leaves the current data as it is.
+- Override `onCorruption` in your database class to decide what happens when `open()` finds a damaged file: look at it, `repair()` it, restore a backup or start empty. By default `open()` throws, as before. The damaged file is always kept.
+- `db.repair()` saves every readable record of a database that turns out to be damaged later, and reports what was lost.
+- Databases with a passphrase open again. Since 0.2.1, `open()` of a `DataXContext` with `.key(() => .passphrase(...))` failed with "Illegal argument in isolate message".
+- A write whose disk sync failed is announced to `watch` streams: the data is there, only not safe from a power loss yet. The write still throws.
+- A database with only simple boxes, such as `SingleBox<String>`, generates; before, the build failed with "declares no tables or boxes".
+
+### Flutter
+- Android and Windows: a stored key that is damaged or can no longer be unwrapped gives a `KeyLostException`; before, it was a general platform error. Reading a key on Android never creates a new master key.
+- `deleteDatabase()` also deletes damaged files that were kept.
+
+### Tooling and docs
+- The usage part of the README is rewritten in smaller steps, with examples for `SingleBox<String>`, boxes of your own classes, deleting with a query, backups and damaged files.
+
 ## 0.3.0 - 2026-12-24
 
 ### Dart
