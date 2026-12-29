@@ -6,6 +6,29 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## 0.5.0 - 2026-12-29
+
+### Engine
+
+- `checkpoint()` empties the WAL file instead of keeping its size, and with it the checkpoint when a Flutter app goes to the background. A small database next to a WAL of 20 MB could exceed the 25 MB that Android backs up.
+- The WAL no longer grows without bound while many small writes follow each other without a pause.
+- `repair()` finds records whose page is fine but whose way there is damaged: only what is on damaged pages is lost.
+- The list of tables has a copy, so `repair()` also works when that page is damaged. It is written with the first change after the update. Files stay compatible with 0.4.0 in both directions.
+
+### Dart
+
+- `damagedFiles()` and `deleteDamagedFiles()` for the damaged files kept by `repair()`, `restoreFrom()` and `onCorruption`.
+
+### Flutter
+
+- `KeyUnavailableException` instead of a `PlatformException` when the key of an `encryption: .managed` database cannot be read right now; `KeyLostException` still means that it is gone.
+- `DataXFlutter.useTestStorage(directory)` for unit tests of databases that need the platform (default directories, `encryption: .managed`).
+- `open()` works in unit tests without `TestWidgetsFlutterBinding.ensureInitialized()`.
+
+### Tooling and docs
+
+- New benchmark results in the README, now the median of 21 runs instead of a single one.
+
 ## 0.4.0 - 2026-12-26
 
 ### Engine
