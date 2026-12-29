@@ -21,9 +21,10 @@ use std::collections::HashMap;
 use std::ops::Bound;
 use std::sync::Arc;
 
-use crate::btree;
+use crate::btree::{self, Tree};
 use crate::error::{DxError, Result};
-use crate::page::{MAX_KEY_LEN, PageId, get_u16, get_u32, get_u64};
+use crate::node::{self, LeafValue};
+use crate::page::{MAX_KEY_LEN, PAGE_SIZE, PageId, USABLE, get_u16, get_u32, get_u64, put_u16};
 use crate::txn::{PageReader, ReadTxn, WriteTxn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,17 @@ pub struct IndexInfo {
     pub id: u8,
     pub unique: bool,
     pub root: PageId,
+    /// Tag of its nodes; follows from the names, not stored.
+    pub(crate) tag: u32,
+}
+
+impl IndexInfo {
+    pub(crate) fn tree(&self) -> Tree {
+        Tree {
+            root: self.root,
+            tag: self.tag,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,9 +77,18 @@ pub struct CollectionInfo {
     pub next_id: u64,
     pub count: u64,
     pub indexes: Arc<[IndexInfo]>,
+    /// Tag of the nodes that hold its records; follows from the name, not stored.
+    pub(crate) tag: u32,
 }
 
 impl CollectionInfo {
+    pub(crate) fn tree(&self) -> Tree {
+        Tree {
+            root: self.root,
+            tag: self.tag,
+        }
+    }
+
     pub fn index(&self, id: u8) -> Option<&IndexInfo> {
         self.indexes.iter().find(|i| i.id == id)
     }
@@ -97,6 +118,7 @@ impl CollectionInfo {
         if b.len() != 24 + n * 6 {
             return Err(bad());
         }
+        let name = std::str::from_utf8(name).map_err(|_| bad())?;
         let indexes = (0..n)
             .map(|i| {
                 let o = 24 + i * 6;
@@ -104,17 +126,19 @@ impl CollectionInfo {
                     id: b[o],
                     unique: b[o + 1] != 0,
                     root: get_u32(b, o + 2),
+                    tag: node::tree_tag(name, Some(b[o])),
                 }
             })
             .collect::<Vec<_>>()
             .into();
         Ok(Self {
-            name: Arc::from(std::str::from_utf8(name).map_err(|_| bad())?),
+            name: Arc::from(name),
             kind: CollectionKind::from_u8(b[1]).map_err(|_| bad())?,
             root: get_u32(b, 2),
             next_id: get_u64(b, 6),
             count: get_u64(b, 14),
             indexes,
+            tag: node::tree_tag(name, None),
         })
     }
 }
@@ -176,8 +200,12 @@ pub(crate) fn flush(txn: &mut WriteTxn) -> Result<()> {
     for name in dirty {
         let entry = txn.catalog.entries.get(&name).cloned().flatten();
         let root = txn.meta_root();
+        let tree = Tree {
+            root,
+            tag: node::CATALOG_TAG,
+        };
         let r = match entry {
-            Some(info) => btree::put(txn, root, name.as_bytes(), &info.encode()).map(|_| ()),
+            Some(info) => btree::put(txn, tree, name.as_bytes(), &info.encode()).map(|_| ()),
             None => btree::delete(txn, root, name.as_bytes()).map(|_| ()),
         };
         if let Err(e) = r {
@@ -186,6 +214,63 @@ pub(crate) fn flush(txn: &mut WriteTxn) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// ------------------------------------------------------------------------------
+// Copy of the catalog in the meta page
+// ------------------------------------------------------------------------------
+
+/// Every commit writes the meta page anyway, and all but its first bytes are unused:
+/// `version u8 | pad u8 | n u16 | n × (name len u16 | entry len u16 | name | entry)`.
+/// The copy is there for [`crate::repair`] only. Versions before 0.5.0 ignore it and
+/// write zeros, so it is never older than the catalog next to it.
+const COPY: usize = 32;
+const COPY_CELLS: usize = COPY + 4;
+
+/// Copies the catalog into the meta page when its root (`root`) is a leaf, which it
+/// is up to some hundred collections; else leaves the page without a copy.
+pub(crate) fn write_copy(meta: &mut [u8; PAGE_SIZE], root: &[u8; PAGE_SIZE]) {
+    meta[COPY..COPY_CELLS].fill(0);
+    if !node::is_leaf(&root[..]) {
+        return;
+    }
+    let n = node::ncells(&root[..]);
+    let mut o = COPY_CELLS;
+    for i in 0..n {
+        let name = node::key(&root[..], i);
+        let LeafValue::Inline(entry) = node::leaf_value(&root[..], i) else {
+            return;
+        };
+        let end = o + 4 + name.len() + entry.len();
+        if end > USABLE {
+            return;
+        }
+        put_u16(&mut meta[..], o, name.len() as u16);
+        put_u16(&mut meta[..], o + 2, entry.len() as u16);
+        meta[o + 4..o + 4 + name.len()].copy_from_slice(name);
+        meta[o + 4 + name.len()..end].copy_from_slice(entry);
+        o = end;
+    }
+    put_u16(&mut meta[..], COPY + 2, n as u16);
+    meta[COPY] = 1;
+}
+
+/// The collections in the copy, `None` when the page holds none.
+pub(crate) fn read_copy(meta: &[u8; PAGE_SIZE]) -> Option<Vec<CollectionInfo>> {
+    if meta[COPY] != 1 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut o = COPY_CELLS;
+    for _ in 0..get_u16(&meta[..], COPY + 2) {
+        let cell = meta.get(o..USABLE).filter(|c| c.len() >= 4)?;
+        let name_end = 4 + get_u16(cell, 0) as usize;
+        let end = name_end + get_u16(cell, 2) as usize;
+        let entry = cell.get(name_end..end)?;
+        out.push(CollectionInfo::decode(&cell[4..name_end], entry).ok()?);
+        o += end;
+    }
+    Some(out)
 }
 
 // ------------------------------------------------------------------------------
@@ -542,7 +627,8 @@ impl WriteTxn {
             return Ok(info);
         }
         self.mutate(|t| {
-            let root = btree::create(t)?;
+            let tag = node::tree_tag(name, None);
+            let root = btree::create(t, tag)?;
             let info = CollectionInfo {
                 name: Arc::from(name),
                 kind,
@@ -550,6 +636,7 @@ impl WriteTxn {
                 next_id: 1,
                 count: 0,
                 indexes: Arc::from([]),
+                tag,
             };
             t.store_info(name, Some(info.clone()));
             Ok(info)
@@ -586,12 +673,14 @@ impl WriteTxn {
             return Ok(());
         }
         self.mutate(|t| {
-            let root = btree::create(t)?;
+            let tag = node::tree_tag(collection, Some(index));
+            let root = btree::create(t, tag)?;
             let mut indexes = info.indexes.to_vec();
             indexes.push(IndexInfo {
                 id: index,
                 unique,
                 root,
+                tag,
             });
             info.indexes = indexes.into();
             t.store_info(collection, Some(info));
@@ -737,7 +826,7 @@ impl WriteTxn {
             }
 
             encode_record(record, index_keys, payload);
-            let replaced = btree::put_hinted(t, info.root, key, record, fresh)?;
+            let replaced = btree::put_hinted(t, info.tree(), key, record, fresh)?;
 
             for (i, &(id, ik)) in index_keys.iter().enumerate() {
                 if i < 128 && present & (1 << i) != 0 {
@@ -746,7 +835,7 @@ impl WriteTxn {
                 if let Some(idx) = info.index(id) {
                     btree::put(
                         t,
-                        idx.root,
+                        idx.tree(),
                         index_entry_key(entry, idx.unique, ik, key),
                         key,
                     )?;
@@ -811,9 +900,9 @@ impl WriteTxn {
         self.ensure_usable()?;
         let mut info = self.info(collection)?;
         self.mutate(|t| {
-            btree::clear(t, info.root)?;
+            btree::clear(t, info.tree())?;
             for idx in info.indexes.iter() {
-                btree::clear(t, idx.root)?;
+                btree::clear(t, idx.tree())?;
             }
             let removed = info.count;
             info.count = 0;

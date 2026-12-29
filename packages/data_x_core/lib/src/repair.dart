@@ -32,8 +32,8 @@ final class DamagedDatabase(
   /// be read (see [RepairReport]); return [CorruptionAction.retry] afterwards to
   /// use it. The damaged file is kept as [RepairReport.original].
   ///
-  /// Throws a [CorruptionException], and changes nothing, when the list of the
-  /// tables itself is damaged: records do not say to which table they belong.
+  /// Throws a [CorruptionException], and changes nothing, when neither the list of
+  /// the tables nor its copy can be read.
   Future<RepairReport> repair() => _repair();
 }
 
@@ -87,6 +87,26 @@ String _nameForDamaged(String path) {
 
 /// Renames the closed database at [path]; see [CorruptionAction.startEmpty].
 void setDamagedAside(String path) => NativeDatabase.setAside(path, _nameForDamaged(path));
+
+/// The damaged databases kept for the one at [path], oldest first, without the WAL
+/// files next to them.
+Future<List<File>> damagedFilesOf(String path) async {
+  final directory = File(path).parent;
+  if (!directory.existsSync()) return [];
+  final prefix = '${File(path).uri.pathSegments.last}$damagedSuffix';
+  final files = await directory.list(followLinks: false).where((f) {
+    final name = f.uri.pathSegments.last;
+    return f is File && name.startsWith(prefix) && !name.endsWith('-wal');
+  }).toList();
+  return files.cast<File>()..sort((a, b) => a.path.compareTo(b.path));
+}
+
+/// Deletes what [damagedFilesOf] finds, with the WAL files.
+Future<void> deleteDamagedFilesOf(String path) async {
+  for (final file in await damagedFilesOf(path)) {
+    _deleteDatabase(file.path);
+  }
+}
 
 void _deleteDatabase(String path) {
   for (final file in [File(path), File('$path-wal')]) {

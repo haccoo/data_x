@@ -1,7 +1,7 @@
 //! Slotted B+Tree node layout inside a page body (`page[..USABLE]`).
 //!
 //! ```text
-//! header (16 B): kind u8 | flags u8 | ncells u16 | content_start u16 | frag u16 | right u32 | reserved u32
+//! header (16 B): kind u8 | flags u8 | ncells u16 | content_start u16 | frag u16 | right u32 | tag u32
 //! slots:         ncells × u16 cell offsets, sorted by key, right after the header
 //! cells:         packed at the end of the usable area, growing downwards
 //! leaf cell:     klen u16 | vlen u32 | flags u8 | key | value (inline) or overflow head u32
@@ -10,6 +10,9 @@
 //! In an internal node, cell `i`'s child holds keys `< key_i`; `right` holds keys
 //! `>= key_{n-1}`. Leaves have no sibling links (cursors keep a path stack instead),
 //! so splits and merges never touch neighbouring leaves.
+//!
+//! `tag` names the tree a node belongs to, for a repair that finds the node but not
+//! the way to it. Nothing else reads it. It is 0 in nodes last written before 0.5.0.
 
 use std::cmp::Ordering;
 
@@ -24,10 +27,35 @@ pub const MAX_INLINE_CELL: usize = (USABLE - HEADER) / 4 - 2;
 /// Nodes below this many used bytes try to merge with a sibling.
 pub const MIN_FILL: usize = (USABLE - HEADER) / 4;
 
-pub fn init(p: &mut [u8], k: u8) {
+const TAG: usize = 12;
+/// [`tag`] of the catalog.
+pub const CATALOG_TAG: u32 = 1;
+
+/// The tag of the tree that holds the records of `collection` (`index == None`) or
+/// one of its indexes.
+pub fn tree_tag(collection: &str, index: Option<u8>) -> u32 {
+    let mut h = crc32fast::Hasher::new();
+    h.update(&[u8::from(index.is_some()), index.unwrap_or(0)]);
+    h.update(collection.as_bytes());
+    h.finalize().max(CATALOG_TAG + 1)
+}
+
+pub fn init(p: &mut [u8], k: u8, tag: u32) {
     p[..HEADER].fill(0);
     p[0] = k;
     put_u16(p, 4, USABLE as u16);
+    set_tag(p, tag);
+}
+
+/// Which tree the node belongs to; 0 = not recorded.
+#[inline]
+pub fn tag(p: &[u8]) -> u32 {
+    get_u32(p, TAG)
+}
+
+#[inline]
+pub fn set_tag(p: &mut [u8], tag: u32) {
+    put_u32(p, TAG, tag);
 }
 
 #[inline]
@@ -282,8 +310,8 @@ pub fn defrag(p: &mut [u8]) {
 }
 
 /// Rewrites the node with exactly `cells` (already in key order).
-pub fn rebuild(p: &mut [u8], k: u8, right_ptr: PageId, cells: &[&[u8]]) {
-    init(p, k);
+pub fn rebuild(p: &mut [u8], k: u8, tag: u32, right_ptr: PageId, cells: &[&[u8]]) {
+    init(p, k, tag);
     set_right(p, right_ptr);
     let mut end = USABLE;
     for (i, c) in cells.iter().enumerate() {
@@ -414,6 +442,7 @@ mod tests {
                 } else {
                     kind::LEAF
                 },
+                7,
             );
             let leaf = is_leaf(&page);
             let mut placed = Vec::new();

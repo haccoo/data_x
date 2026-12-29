@@ -36,10 +36,18 @@ pub(crate) fn validate_key(key: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// A tree to write to: its root page and the tag of its nodes (see
+/// [`node::tree_tag`]), which every node gets when it is written.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Tree {
+    pub root: PageId,
+    pub tag: u32,
+}
+
 /// Creates an empty tree and returns its root page.
-pub(crate) fn create<W: PageWriter>(w: &mut W) -> Result<PageId> {
+pub(crate) fn create<W: PageWriter>(w: &mut W, tag: u32) -> Result<PageId> {
     let id = w.alloc()?;
-    node::init(&mut w.page_mut(id)?[..], kind::LEAF);
+    node::init(&mut w.page_mut(id)?[..], kind::LEAF, tag);
     Ok(id)
 }
 
@@ -213,13 +221,8 @@ fn descend<R: PageReader>(
 }
 
 /// Inserts or replaces. Returns `true` when an existing value was replaced.
-pub(crate) fn put<W: PageWriter>(
-    w: &mut W,
-    root: PageId,
-    key: &[u8],
-    value: &[u8],
-) -> Result<bool> {
-    put_hinted(w, root, key, value, false)
+pub(crate) fn put<W: PageWriter>(w: &mut W, tree: Tree, key: &[u8], value: &[u8]) -> Result<bool> {
+    put_hinted(w, tree, key, value, false)
 }
 
 /// [`put`] with a hint that `key` likely sorts after every stored key (fresh
@@ -227,7 +230,7 @@ pub(crate) fn put<W: PageWriter>(
 /// hint costs one comparison per level, never correctness.
 pub(crate) fn put_hinted<W: PageWriter>(
     w: &mut W,
-    root: PageId,
+    Tree { root, tag }: Tree,
     key: &[u8],
     value: &[u8],
     append: bool,
@@ -284,13 +287,16 @@ pub(crate) fn put_hinted<W: PageWriter>(
             return Ok(true);
         }
         if same_len {
-            w.page_mut(leaf)?[off..off + cell.len()].copy_from_slice(&cell);
+            let p = w.page_mut(leaf)?;
+            p[off..off + cell.len()].copy_from_slice(&cell);
+            node::set_tag(&mut p[..], tag);
             return Ok(true);
         }
     }
 
     let gathered = {
         let p = w.page_mut(leaf)?;
+        node::set_tag(&mut p[..], tag);
         if found {
             node::remove_cell(&mut p[..], pos);
         }
@@ -310,7 +316,7 @@ pub(crate) fn put_hinted<W: PageWriter>(
         None => None,
         Some(cells) => {
             let append = !found && pos + 1 == cells.len();
-            Some(split_leaf(w, leaf, cells, append)?)
+            Some(split_leaf(w, leaf, tag, cells, append)?)
         }
     };
 
@@ -321,6 +327,7 @@ pub(crate) fn put_hinted<W: PageWriter>(
                 let cell = node::encode_internal_cell(child_id, &sep);
                 let gathered = {
                     let p = w.page_mut(parent)?;
+                    node::set_tag(&mut p[..], tag);
                     if node::insert_cell(&mut p[..], ci, &cell) {
                         node::set_child(&mut p[..], ci + 1, new_right);
                         None
@@ -340,7 +347,7 @@ pub(crate) fn put_hinted<W: PageWriter>(
                     }
                 };
                 if let Some((cells, right)) = gathered {
-                    pending = Some(split_internal(w, parent, cells, right)?);
+                    pending = Some(split_internal(w, parent, tag, cells, right)?);
                 }
                 child_id = parent;
             }
@@ -353,6 +360,7 @@ pub(crate) fn put_hinted<W: PageWriter>(
                 node::rebuild(
                     &mut w.page_mut(root)?[..],
                     kind::INTERNAL,
+                    tag,
                     new_right,
                     &[&cell],
                 );
@@ -383,6 +391,7 @@ fn split_point(cells: &[Vec<u8>]) -> usize {
 fn split_leaf<W: PageWriter>(
     w: &mut W,
     id: PageId,
+    tag: u32,
     cells: Vec<Vec<u8>>,
     append: bool,
 ) -> Result<(Vec<u8>, PageId)> {
@@ -406,15 +415,16 @@ fn split_leaf<W: PageWriter>(
     );
     let left: Vec<&[u8]> = cells[..s].iter().map(Vec::as_slice).collect();
     let right: Vec<&[u8]> = cells[s..].iter().map(Vec::as_slice).collect();
-    node::rebuild(&mut w.page_mut(id)?[..], kind::LEAF, 0, &left);
+    node::rebuild(&mut w.page_mut(id)?[..], kind::LEAF, tag, 0, &left);
     let rid = w.alloc()?;
-    node::rebuild(&mut w.page_mut(rid)?[..], kind::LEAF, 0, &right);
+    node::rebuild(&mut w.page_mut(rid)?[..], kind::LEAF, tag, 0, &right);
     Ok((sep, rid))
 }
 
 fn split_internal<W: PageWriter>(
     w: &mut W,
     id: PageId,
+    tag: u32,
     cells: Vec<Vec<u8>>,
     right_ptr: PageId,
 ) -> Result<(Vec<u8>, PageId)> {
@@ -428,9 +438,21 @@ fn split_internal<W: PageWriter>(
     let left_right = node::raw_internal_child(&cells[mid]);
     let left: Vec<&[u8]> = cells[..mid].iter().map(Vec::as_slice).collect();
     let right: Vec<&[u8]> = cells[mid + 1..].iter().map(Vec::as_slice).collect();
-    node::rebuild(&mut w.page_mut(id)?[..], kind::INTERNAL, left_right, &left);
+    node::rebuild(
+        &mut w.page_mut(id)?[..],
+        kind::INTERNAL,
+        tag,
+        left_right,
+        &left,
+    );
     let rid = w.alloc()?;
-    node::rebuild(&mut w.page_mut(rid)?[..], kind::INTERNAL, right_ptr, &right);
+    node::rebuild(
+        &mut w.page_mut(rid)?[..],
+        kind::INTERNAL,
+        tag,
+        right_ptr,
+        &right,
+    );
     Ok((promoted, rid))
 }
 
@@ -506,7 +528,7 @@ fn merge_children<W: PageWriter>(w: &mut W, parent: PageId, ci: usize) -> Result
         }
     }
 
-    let (merged, kind_tag, right_ptr) = {
+    let (merged, kind_tag, tag, right_ptr) = {
         let lp = w.page(left)?;
         let rp = w.page(right)?;
         let lk = node::node_kind(&lp[..]);
@@ -520,14 +542,14 @@ fn merge_children<W: PageWriter>(w: &mut W, parent: PageId, ci: usize) -> Result
             cells.push(node::encode_internal_cell(node::right(&lp[..]), &sep_key));
         }
         cells.extend((0..node::ncells(&rp[..])).map(|i| node::cell_bytes(&rp[..], i).to_vec()));
-        (cells, lk, node::right(&rp[..]))
+        (cells, lk, node::tag(&lp[..]), node::right(&rp[..]))
     };
     let refs: Vec<&[u8]> = merged.iter().map(Vec::as_slice).collect();
     if node::space_for(&refs) > CAPACITY {
         return Ok(false);
     }
     let rp = if kind_tag == kind::LEAF { 0 } else { right_ptr };
-    node::rebuild(&mut w.page_mut(left)?[..], kind_tag, rp, &refs);
+    node::rebuild(&mut w.page_mut(left)?[..], kind_tag, tag, rp, &refs);
     w.free(right)?;
     let p = w.page_mut(parent)?;
     node::remove_cell(&mut p[..], li);
@@ -591,9 +613,9 @@ fn free_subtree<W: PageWriter>(w: &mut W, id: PageId, free_self: bool, depth: us
 }
 
 /// Removes every entry; the root stays allocated as an empty leaf.
-pub(crate) fn clear<W: PageWriter>(w: &mut W, root: PageId) -> Result<()> {
+pub(crate) fn clear<W: PageWriter>(w: &mut W, Tree { root, tag }: Tree) -> Result<()> {
     free_subtree(w, root, false, 0)?;
-    node::init(&mut w.page_mut(root)?[..], kind::LEAF);
+    node::init(&mut w.page_mut(root)?[..], kind::LEAF, tag);
     Ok(())
 }
 

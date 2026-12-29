@@ -19,6 +19,8 @@ pub struct IntegrityReport {
     pub free_pages: u32,
     pub collections: usize,
     pub records: u64,
+    /// Tree pages without the tag of their tree: last written before 0.5.0.
+    pub untagged_pages: u32,
 }
 
 struct Checker<'a> {
@@ -48,6 +50,7 @@ impl Checker<'_> {
     fn tree(
         &mut self,
         root: PageId,
+        tag: u32,
         lo: Option<Vec<u8>>,
         hi: Option<Vec<u8>>,
         depth: usize,
@@ -58,6 +61,7 @@ impl Checker<'_> {
         self.claim(root, "tree node")?;
         self.report.tree_pages += 1;
         let p = self.r.page(root)?;
+        self.report.untagged_pages += u32::from(node::tag(&p[..]) != tag);
         let n = node::ncells(&p[..]);
         let keys: Vec<Vec<u8>> = (0..n).map(|i| node::key(&p[..], i).to_vec()).collect();
         for w in keys.windows(2) {
@@ -118,7 +122,7 @@ impl Checker<'_> {
             } else {
                 Some(keys[i].clone())
             };
-            let (count, d) = self.tree(c, clo, chi, depth + 1)?;
+            let (count, d) = self.tree(c, tag, clo, chi, depth + 1)?;
             if *leaf_depth.get_or_insert(d) != d {
                 return Err(DxError::corrupt(format!(
                     "leaves under page {root} have different depths"
@@ -200,12 +204,12 @@ impl ReadTxn {
         };
         c.claim(HEADER_PAGE, "header")?;
         c.claim(META_PAGE, "meta")?;
-        c.tree(meta.catalog_root, None, None, 0)?;
+        c.tree(meta.catalog_root, node::CATALOG_TAG, None, None, 0)?;
 
         let infos: Vec<CollectionInfo> = self.collections()?;
         c.report.collections = infos.len();
         for info in &infos {
-            let (records, _) = c.tree(info.root, None, None, 0)?;
+            let (records, _) = c.tree(info.root, info.tag, None, None, 0)?;
             if records != info.count {
                 return Err(DxError::corrupt(format!(
                     "collection {} has {records} records but its count is {}",
@@ -214,7 +218,7 @@ impl ReadTxn {
             }
             c.report.records += records;
             for idx in info.indexes.iter() {
-                c.tree(idx.root, None, None, 0)?;
+                c.tree(idx.root, idx.tag, None, None, 0)?;
             }
         }
         c.freelist()?;

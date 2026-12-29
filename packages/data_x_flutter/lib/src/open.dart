@@ -3,9 +3,11 @@ import 'dart:math';
 
 import 'package:data_x_core/data_x_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'lifecycle.dart';
 import 'messages.g.dart';
+import 'test_storage.dart';
 
 /// Opens data_x databases in the app's private storage, with keys kept in the
 /// platform's secure storage (Keychain, Android Keystore, libsecret, DPAPI).
@@ -17,6 +19,16 @@ abstract final class DataXFlutter {
   @visibleForTesting
   static set hostApi(DataXHostApi api) => _host = api;
 
+  /// Replaces the platform for unit tests: databases go below [directory] and keys
+  /// stay in memory, so `encryption: .managed` works there too. Call it in `setUp`;
+  /// every call starts without keys.
+  @visibleForTesting
+  static TestStorage useTestStorage(String directory) {
+    final storage = TestStorage(directory);
+    _host = TestHost(storage);
+    return storage;
+  }
+
   /// The app's private directories.
   static Future<PlatformDirectories> directories() => _host.directories();
 
@@ -26,7 +38,8 @@ abstract final class DataXFlutter {
   /// random 256-bit key is created on first open and kept in secure storage
   /// under [keyAlias] (default `data_x/<name>`); with [Encryption.key] the
   /// callback returns your key. When the file exists but its stored key is
-  /// gone, [KeyLostException] is thrown and nothing is changed.
+  /// gone, [KeyLostException] is thrown and nothing is changed; when the secure
+  /// storage cannot be used right now, [KeyUnavailableException].
   ///
   /// The file goes to the app's backed-up support directory unless
   /// [excludeFromBackup] is true (data that can be rebuilt, such as caches).
@@ -115,7 +128,8 @@ abstract final class DataXFlutter {
   }
 
   /// The stored key of a database with [Encryption.managed]; throws a
-  /// [KeyLostException] when there is none.
+  /// [KeyLostException] when there is none and a [KeyUnavailableException] when the
+  /// secure storage cannot be used right now.
   static Future<EncryptionKey> managedKey(String name, {String? keyAlias}) async {
     final alias = keyAlias ?? 'data_x/$name';
     final key = await _storedKey(alias, create: false);
@@ -140,21 +154,34 @@ abstract final class DataXFlutter {
   /// true, else the result is null. Concurrent opens in this isolate share one
   /// creation.
   static Future<Uint8List?> _storedKey(String alias, {required bool create}) async {
-    final existing = await (_pendingKeys[alias] ?? _host.readKey(alias));
+    final existing = await (_pendingKeys[alias] ?? _readKey(alias));
     if (existing != null) return existing;
     if (!create) return _pendingKeys[alias];
     return _pendingKeys[alias] ??= () async {
       try {
         // Another open may have created it while this one was reading.
-        final existing = await _host.readKey(alias);
+        final existing = await _readKey(alias);
         if (existing != null) return existing;
         final fresh = _randomKey();
-        await _host.writeKey(alias, fresh);
+        await _available(alias, () => _host.writeKey(alias, fresh));
         return fresh;
       } finally {
         _pendingKeys.remove(alias);
       }
     }();
+  }
+
+  static Future<Uint8List?> _readKey(String alias) => _available(alias, () => _host.readKey(alias));
+
+  /// The platform answers null for a key that is gone for good and fails for
+  /// anything else, which may be over in a moment.
+  static Future<T> _available<T>(String alias, Future<T> Function() use) async {
+    try {
+      return await use();
+    } on PlatformException catch (e) {
+      if (e.code == 'channel-error') rethrow; // no platform side at all
+      throw KeyUnavailableException(-201, 'secure storage cannot be used for the key "$alias" right now: $e');
+    }
   }
 
   static Uint8List _randomKey() {

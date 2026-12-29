@@ -64,7 +64,7 @@ await db.cache.put('cars/1', {'name': 'Red Falcon', 'price': 24000});
 
 ## Benchmarks
 
-data_x is compared with **Hive CE** and **ObjectBox**, two popular local databases for Flutter, on the same workloads. Each engine runs in fresh files, after a warm-up pass that is discarded.
+data_x is compared with **Hive CE** and **ObjectBox**, two popular local databases for Flutter, on the same workloads. Each engine runs in fresh files, after a warm-up pass that is discarded. Every number is the **median of 21 runs**.
 
 > Apple M4, 16 GB, macOS 27.3, Flutter 3.50.3, **profile mode**. Lower is better everywhere.
 
@@ -85,31 +85,31 @@ Times are in **ms** and sizes in **MB**; the best value in each row is in bold. 
 
 | Metric | Hive CE | data_x Box | data_x Table | ObjectBox |
 | --- | ---: | ---: | ---: | ---: |
-| Batch write (10,000 objects, one transaction) | 7.30 | **5.71** | 12.9 | 17.7 |
-| Open & read all 10,000 | 9.26 | 3.73 | 3.07 | **2.40** |
-| 1,000 random reads | **0.42** | 0.59 | 0.59 | 1.51 |
-| 200 individual writes (each its own transaction) | 5.69 | **3.83** | 6.01 | 819.1 |
-| Encrypted batch write | 16.6 | **5.72** | 12.8 | — |
-| Encrypted open & read | 15.3 | **3.31** | 3.63 | — |
-| Compaction time | **3.57** | 14.3 | 18.3 | — |
-| Compaction peak memory (MB) | 3.33 | **0.36** | 0.83 | — |
-| 32 × 1 MiB batch write | 51.3 | **24.8** | 39.6 | 104.9 |
-| 32 × 1 MiB reopen & read | 41.7 | **10.7** | 12.6 | 22.3 |
-| Batch write peak memory (MB) | **4.78** | 7.36 | 11.0 | 11.1 |
-| Open peak memory (MB) | 0.72 | **0.00** | 0.05 | 0.13 |
-| Open & read peak memory (MB) | 0.98 | **0.00** | 6.58 | 8.98 |
+| Batch write (10,000 objects, one transaction) | 7.26 | **6.15** | 12.7 | 17.6 |
+| Open & read all 10,000 | 7.33 | 3.17 | 3.13 | **2.42** |
+| 1,000 random reads | **0.25** | 0.64 | 0.59 | 1.37 |
+| 200 individual writes (each its own transaction) | 5.52 | **4.24** | 5.53 | 802.0 |
+| Encrypted batch write | 16.5 | **6.20** | 13.1 | — |
+| Encrypted open & read | 14.1 | 3.80 | **3.21** | — |
+| Compaction time | **3.12** | 13.1 | 16.5 | — |
+| Compaction peak memory (MB) | 3.23 | 0.95 | **0.70** | — |
+| 32 × 1 MiB batch write | 36.3 | 21.9 | **19.7** | 93.7 |
+| 32 × 1 MiB reopen & read | 32.8 | **10.4** | 10.7 | 22.7 |
+| Batch write peak memory (MB) | **4.91** | 6.94 | 11.0 | 10.2 |
+| Open peak memory (MB) | 4.16 | **0.05** | **0.05** | 0.11 |
+| Open & read peak memory (MB) | **4.34** | 6.23 | 6.58 | 8.97 |
 | Database size (MB) | **0.86** | 1.02 | 2.53 | 3.45 |
 
 ### More CRUD and queries
 
 | Metric | Hive CE | data_x Box | data_x Table | ObjectBox |
 | --- | ---: | ---: | ---: | ---: |
-| Get every id in order (10,000) | **1.08** | 4.88 | 4.14 | 9.54 |
-| 1,000 lookups by unique email | — | — | **1.45** | 1.96 |
-| 100 counts over an age range (index) | — | — | **1.47** | 20.7 |
-| Update all 10,000 (one transaction) | 7.65 | **7.13** | 14.2 | 20.1 |
-| 200 individual writes, issued at once | 4.90 | **3.65** | 6.43 | 835.9 |
-| Delete half (one transaction) | 2.67 | **1.62** | 7.43 | 25.6 |
+| Get every id in order (10,000) | **1.04** | 4.97 | 4.21 | 9.96 |
+| 1,000 lookups by unique email | — | — | **1.55** | 2.06 |
+| 100 counts over an age range (index) | — | — | **1.38** | 21.6 |
+| Update all 10,000 (one transaction) | 6.39 | **5.78** | 13.6 | 22.1 |
+| 200 individual writes, issued at once | 4.67 | **4.29** | 6.50 | 819.0 |
+| Delete half (one transaction) | 2.10 | **1.61** | 5.71 | 13.0 |
 | Size after deleting half + compaction (MB) | **0.47** | 0.61 | 1.17 | — |
 
 </details>
@@ -120,9 +120,9 @@ Times are in **ms** and sizes in **MB**; the best value in each row is in bold. 
 - **Hive keeps every value decoded in memory.** That is why its random reads and full scans are hard to beat, and also why its memory grows with the data. data_x reads from disk through a page cache, plus an object cache for immutable entities.
 - **Encryption is not the same either.** Hive's cipher encrypts values only, with AES-256-CBC per entry, and leaves keys in plain text. data_x encrypts whole pages with AES-256-GCM, so keys, indexes and metadata are encrypted as well.
 - **Tables do more work than boxes.** A table write also maintains secondary indexes; the benchmark user has a unique email index and an age index.
-- **Memory numbers are approximate.** They are the growth of the process's resident memory, sampled every millisecond while the work runs. Garbage collection can hide growth, which is how `0.00` values appear.
+- **Memory numbers are approximate.** They are the growth of the process's resident memory, sampled every millisecond while the work runs. Garbage collection can hide growth, so single runs differ a lot.
 
-You can reproduce the run with:
+You can reproduce one run with:
 
 ```bash
 cd packages/data_x_flutter/example
@@ -545,14 +545,15 @@ await db.write(() async {
 
 ## Testing
 
-With a directory no platform code is needed, so plain unit tests can use the real database (`openSync`, or `open`):
+With a directory no platform code is needed, so plain unit tests can use the real database:
 
 ```dart
 test('stores a car', () async {
   final dir = Directory.systemTemp.createTempSync();
-  final db = Database()..openSync(directory: dir.path);
-  db.cars.putSync(const Car(name: 'Red Falcon', model: 'Sedan'));
-  expect(db.cars.query().countSync(), 1);
+  final db = Database();
+  await db.open(directory: dir.path);
+  await db.cars.put(const Car(name: 'Red Falcon', model: 'Sedan'));
+  expect(await db.cars.query().count(), 1);
   await db.close();
   dir.deleteSync(recursive: true);
 });
@@ -592,9 +593,28 @@ Future<CorruptionAction> onCorruption(DamagedDatabase damaged) async {
 | `.retry` | opens the file again, after you repaired it or called `restoreFrom` with your last backup |
 | `.startEmpty` | starts with an empty database |
 
-The damaged file is always kept next to the new one, as `app.dx.damaged-<date>`; delete it when you no longer need it. `repair()` cannot work when the list of tables itself is damaged; it then throws and changes nothing.
+Only the records on damaged pages are lost. The list of tables has a copy; when neither can be read, `repair()` throws and changes nothing.
 
-Damage in a single table may only show up later, in a query. `await db.repair()` does the same for an open database.
+Damage in a single table may only show up later, in a query. The query throws a `CorruptionException`, and `repair()` of the open database deals with it:
+
+```dart
+try {
+  cars = await db.cars.query().get();
+} on CorruptionException {
+  final report = await db.repair(); // closes, repairs and opens again
+  print('lost ${report.lost}');
+  cars = await db.cars.query().get();
+}
+```
+
+The damaged file is always kept next to the new one, as `app.dx.damaged-<date>`. It takes up space, also in the device's backup, so delete it when you no longer need it:
+
+```dart
+for (final file in await db.damagedFiles()) {
+  print(file.path); // for example, send it to your server first
+}
+await db.deleteDamagedFiles();
+```
 
 ## Maintenance
 
@@ -603,7 +623,7 @@ final dx = db.dataX;
 final report = await dx.compact(); // gives free pages back to the OS
 print('${report.bytesFreed} bytes freed');
 
-dx.checkpoint(wait: true);         // copy the WAL into the main file
+dx.checkpoint();                   // copy the WAL into the main file and empty it
 dx.checkIntegrity();               // walks every page and tree
 dx.stats();                        // pages, free pages, WAL frames, cache
 dx.releaseMemory();                // empty the page and object caches

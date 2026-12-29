@@ -133,7 +133,6 @@ void main() {
     var withLoss = 0, versionLost = 0;
     // The header is damaged as well, so that every open asks.
     for (var p = 1; p < pages; p += p < 12 ? 1 : 5) {
-      if (p == 2) continue; // the list of tables; see below
       for (final f in dir.listSync()) {
         f.deleteSync();
       }
@@ -200,7 +199,7 @@ void main() {
 
   test('.startEmpty keeps the damaged file, an empty file included', () async {
     await fill();
-    damage([2]); // the list of tables: repair is impossible
+    damage([1, 2]); // the list of tables and its copy: repair is impossible
     final bytes = file.readAsBytesSync();
     final db = _Database(
       dir.path,
@@ -227,6 +226,58 @@ void main() {
     expect(db.users.query().countSync(), 0);
     await db.close();
     expect(kept(), hasLength(2), reason: 'also within the same second');
+  });
+
+  test('the list of tables is repaired from its copy', () async {
+    await fill();
+    damage([2]);
+    late RepairReport report;
+    final db = _Database(
+      dir.path,
+      decide: (db, damaged) async {
+        report = await damaged.repair();
+        return .retry;
+      },
+    );
+    await db.open();
+    expect(report.isComplete, isTrue, reason: '$report');
+    expect(db.users.query().countSync(), 2000);
+    expectConsistent(db);
+    await db.close();
+  });
+
+  test('damagedFiles() lists what was kept, deleteDamagedFiles() removes it', () async {
+    final db = _Database(dir.path, decide: (db, damaged) => .startEmpty);
+    expect(await db.damagedFiles(), isEmpty);
+    expect(await TestDatabase('${dir.path}/missing').damagedFiles(), isEmpty);
+    for (var i = 0; i < 2; i++) {
+      await fill();
+      damage([0]);
+      await db.open();
+      await db.settings.put('k', 'v');
+      await db.close();
+    }
+    final files = await db.damagedFiles();
+    expect(files.map((f) => f.path), unorderedEquals(kept().map((f) => f.path)));
+    expect(files, hasLength(2));
+    // Files of another database, and the WAL of a kept one.
+    final others = [File('${file.path}.damaged'), File('${dir.path}/test2.dx.damaged-20260101T000000')];
+    for (final f in others) {
+      f.writeAsStringSync('x');
+    }
+    File('${files.first.path}-wal').writeAsStringSync('x');
+    expect(await db.damagedFiles(), hasLength(2));
+
+    await db.open();
+    await db.deleteDamagedFiles(); // also while it is open
+    expect(await db.damagedFiles(), isEmpty);
+    expect(db.settings.getSync('k'), 'v');
+    await db.close();
+    for (final f in others) {
+      f.deleteSync();
+    }
+    expectNothingElse();
+    expect(dir.listSync().where((f) => f.path.contains('damaged')), isEmpty);
   });
 
   test('.startEmpty after a repair that saved too little', () async {

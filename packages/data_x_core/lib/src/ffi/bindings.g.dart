@@ -20,7 +20,7 @@ external int dx_backup(ffi.Pointer<DxDatabase> db, ffi.Pointer<ffi.Char> target)
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Pointer<DxIntegrity>)>()
 external int dx_check_integrity(ffi.Pointer<DxDatabase> db, ffi.Pointer<DxIntegrity> out);
 
-/// Copies the WAL into the main file. `out_done` is 0 when skipped because readers
+/// Copies the WAL into the main file and cuts the WAL to its header. `out_done` is 0 when skipped because readers
 /// were active (only possible with `wait == 0`).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<DxDatabase>, ffi.Uint8, ffi.Pointer<ffi.Uint8>)>()
 external int dx_checkpoint(ffi.Pointer<DxDatabase> db, int wait, ffi.Pointer<ffi.Uint8> out_done);

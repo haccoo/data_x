@@ -8,3 +8,4 @@ export 'src/context.dart';
 export 'src/lifecycle.dart';
 export 'src/messages.g.dart' show FileProtection, PlatformDirectories;
 export 'src/open.dart' hide deleteDatabaseFiles;
+export 'src/test_storage.dart' show TestStorage;

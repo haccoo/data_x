@@ -408,7 +408,7 @@ pub unsafe extern "C" fn dx_stats(db: *mut DxDatabase, out: *mut DxStats) -> i32
     })
 }
 
-/// Copies the WAL into the main file. `out_done` is 0 when skipped because readers
+/// Copies the WAL into the main file and cuts the WAL to its header. `out_done` is 0 when skipped because readers
 /// were active (only possible with `wait == 0`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dx_checkpoint(db: *mut DxDatabase, wait: u8, out_done: *mut u8) -> i32 {

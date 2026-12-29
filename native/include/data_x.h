@@ -132,9 +132,11 @@ void dx_close(struct DxDatabase *db);
 
 int32_t dx_stats(struct DxDatabase *db, struct DxStats *out);
 
-// Copies the WAL into the main file. `out_done` is 0 when skipped because readers
+// Copies the WAL into the main file and cuts the WAL to its header. `out_done` is 0 when skipped because readers
 // were active (only possible with `wait == 0`).
-int32_t dx_checkpoint(struct DxDatabase *db, uint8_t wait, uint8_t *out_done);
+int32_t dx_checkpoint(struct DxDatabase *db,
+                      uint8_t wait,
+                      uint8_t *out_done);
 
 // Forces committed data to stable storage.
 int32_t dx_sync(struct DxDatabase *db);

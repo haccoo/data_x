@@ -214,6 +214,7 @@ impl WriteTxn {
         self.meta.txn_id = self.base_meta.txn_id + 1;
         let mut meta_page = new_page();
         self.meta.encode_into(&mut meta_page);
+        crate::catalog::write_copy(&mut meta_page, &*self.page(self.meta.catalog_root)?);
         self.dirty.insert(META_PAGE, meta_page);
 
         // Seal copies; keep the plain pages for the cache. Meta goes last (commit frame).
@@ -340,9 +341,9 @@ impl PageReader for WriteTxn {
 }
 
 /// Freelist trunk: kind u8 | pad[3] | next u32 | count u32 | ids u32...
-const FL_NEXT: usize = 4;
-const FL_COUNT: usize = 8;
-const FL_IDS: usize = 12;
+pub(crate) const FL_NEXT: usize = 4;
+pub(crate) const FL_COUNT: usize = 8;
+pub(crate) const FL_IDS: usize = 12;
 const FL_CAPACITY: usize = (USABLE - FL_IDS) / 4;
 
 impl PageWriter for WriteTxn {

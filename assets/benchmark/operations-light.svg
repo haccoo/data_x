@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="504" viewBox="0 0 860 504" role="img" aria-labelledby="t d">
 <title id="t">Queries and updates</title>
-<desc id="d">Get every id in order (10,000): Hive CE 1.08 ms, data_x Box 4.88 ms, data_x Table 4.14 ms, ObjectBox 9.54 ms. Lookups by unique email (1,000): Hive CE not supported, data_x Box not supported, data_x Table 1.45 ms, ObjectBox 1.96 ms. Counts over an age range (100): Hive CE not supported, data_x Box not supported, data_x Table 1.47 ms, ObjectBox 20.7 ms. Update all (10,000): Hive CE 7.65 ms, data_x Box 7.13 ms, data_x Table 14.2 ms, ObjectBox 20.1 ms. Delete half (5,000): Hive CE 2.67 ms, data_x Box 1.62 ms, data_x Table 7.43 ms, ObjectBox 25.6 ms. Individual writes, issued at once (200): Hive CE 4.90 ms, data_x Box 3.65 ms, data_x Table 6.43 ms, ObjectBox 835.9 ms.</desc>
+<desc id="d">Get every id in order (10,000): Hive CE 1.04 ms, data_x Box 4.97 ms, data_x Table 4.21 ms, ObjectBox 9.96 ms. Lookups by unique email (1,000): Hive CE not supported, data_x Box not supported, data_x Table 1.55 ms, ObjectBox 2.06 ms. Counts over an age range (100): Hive CE not supported, data_x Box not supported, data_x Table 1.38 ms, ObjectBox 21.6 ms. Update all (10,000): Hive CE 6.39 ms, data_x Box 5.78 ms, data_x Table 13.6 ms, ObjectBox 22.1 ms. Delete half (5,000): Hive CE 2.10 ms, data_x Box 1.61 ms, data_x Table 5.71 ms, ObjectBox 13.0 ms. Individual writes, issued at once (200): Hive CE 4.67 ms, data_x Box 4.29 ms, data_x Table 6.50 ms, ObjectBox 819.0 ms.</desc>
 <style>
 text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #14171F; }
 .h { font-size: 17px; font-weight: 700; }
@@ -23,20 +23,20 @@ text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue"
 <text x="28" y="96" class="p">Get every id in order (10,000)</text>
 <text x="28" y="124.5" class="muted">Hive CE</text>
 <rect x="120" y="114.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="114.5" width="23.27" height="12" rx="4" fill="#157A3C"/>
-<text x="336" y="124.5" class="v best">1.08 ms</text>
+<rect x="120" y="114.5" width="21.61" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="124.5" class="v best">1.04 ms</text>
 <text x="28" y="145.5" class="own">data_x Box</text>
 <rect x="120" y="135.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="135.5" width="105.31" height="12" rx="4" fill="#B98A2E"/>
-<text x="336" y="145.5" class="v">4.88 ms</text>
+<rect x="120" y="135.5" width="102.86" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="145.5" class="v">4.97 ms</text>
 <text x="28" y="166.5" class="own">data_x Table</text>
 <rect x="120" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="156.5" width="89.29" height="12" rx="4" fill="#B98A2E"/>
-<text x="336" y="166.5" class="v">4.14 ms</text>
+<rect x="120" y="156.5" width="87.09" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="166.5" class="v">4.21 ms</text>
 <text x="28" y="187.5" class="muted">ObjectBox</text>
 <rect x="120" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="120" y="177.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="336" y="187.5" class="v">9.54 ms</text>
+<text x="336" y="187.5" class="v">9.96 ms</text>
 <text x="450" y="96" class="p">Lookups by unique email (1,000)</text>
 <text x="450" y="124.5" class="muted">Hive CE</text>
 <text x="542" y="124.5" class="note">not supported</text>
@@ -44,12 +44,12 @@ text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue"
 <text x="542" y="145.5" class="note">not supported</text>
 <text x="450" y="166.5" class="own">data_x Table</text>
 <rect x="542" y="156.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="156.5" width="152.68" height="12" rx="4" fill="#157A3C"/>
-<text x="758" y="166.5" class="v best">1.45 ms</text>
+<rect x="542" y="156.5" width="154.43" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="166.5" class="v best">1.55 ms</text>
 <text x="450" y="187.5" class="muted">ObjectBox</text>
 <rect x="542" y="177.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="542" y="177.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="758" y="187.5" class="v">1.96 ms</text>
+<text x="758" y="187.5" class="v">2.06 ms</text>
 <text x="28" y="230" class="p">Counts over an age range (100)</text>
 <text x="28" y="258.5" class="muted">Hive CE</text>
 <text x="120" y="258.5" class="note">not supported</text>
@@ -57,62 +57,62 @@ text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue"
 <text x="120" y="279.5" class="note">not supported</text>
 <text x="28" y="300.5" class="own">data_x Table</text>
 <rect x="120" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="290.5" width="14.6" height="12" rx="4" fill="#157A3C"/>
-<text x="336" y="300.5" class="v best">1.47 ms</text>
+<rect x="120" y="290.5" width="13.15" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="300.5" class="v best">1.38 ms</text>
 <text x="28" y="321.5" class="muted">ObjectBox</text>
 <rect x="120" y="311.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="120" y="311.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="336" y="321.5" class="v">20.7 ms</text>
+<text x="336" y="321.5" class="v">21.6 ms</text>
 <text x="450" y="230" class="p">Update all (10,000)</text>
 <text x="450" y="258.5" class="muted">Hive CE</text>
 <rect x="542" y="248.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="248.5" width="78.47" height="12" rx="4" fill="#98A1B2"/>
-<text x="758" y="258.5" class="v">7.65 ms</text>
+<rect x="542" y="248.5" width="59.5" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="258.5" class="v">6.39 ms</text>
 <text x="450" y="279.5" class="own">data_x Box</text>
 <rect x="542" y="269.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="269.5" width="73.13" height="12" rx="4" fill="#157A3C"/>
-<text x="758" y="279.5" class="v best">7.13 ms</text>
+<rect x="542" y="269.5" width="53.76" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="279.5" class="v best">5.78 ms</text>
 <text x="450" y="300.5" class="own">data_x Table</text>
 <rect x="542" y="290.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="290.5" width="145.12" height="12" rx="4" fill="#B98A2E"/>
-<text x="758" y="300.5" class="v">14.2 ms</text>
+<rect x="542" y="290.5" width="126.96" height="12" rx="4" fill="#B98A2E"/>
+<text x="758" y="300.5" class="v">13.6 ms</text>
 <text x="450" y="321.5" class="muted">ObjectBox</text>
 <rect x="542" y="311.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="542" y="311.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="758" y="321.5" class="v">20.1 ms</text>
+<text x="758" y="321.5" class="v">22.1 ms</text>
 <text x="28" y="364" class="p">Delete half (5,000)</text>
 <text x="28" y="392.5" class="muted">Hive CE</text>
 <rect x="120" y="382.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="382.5" width="21.53" height="12" rx="4" fill="#98A1B2"/>
-<text x="336" y="392.5" class="v">2.67 ms</text>
+<rect x="120" y="382.5" width="33.31" height="12" rx="4" fill="#98A1B2"/>
+<text x="336" y="392.5" class="v">2.10 ms</text>
 <text x="28" y="413.5" class="own">data_x Box</text>
 <rect x="120" y="403.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="403.5" width="13.09" height="12" rx="4" fill="#157A3C"/>
-<text x="336" y="413.5" class="v best">1.62 ms</text>
+<rect x="120" y="403.5" width="25.54" height="12" rx="4" fill="#157A3C"/>
+<text x="336" y="413.5" class="v best">1.61 ms</text>
 <text x="28" y="434.5" class="own">data_x Table</text>
 <rect x="120" y="424.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="120" y="424.5" width="59.88" height="12" rx="4" fill="#B98A2E"/>
-<text x="336" y="434.5" class="v">7.43 ms</text>
+<rect x="120" y="424.5" width="90.33" height="12" rx="4" fill="#B98A2E"/>
+<text x="336" y="434.5" class="v">5.71 ms</text>
 <text x="28" y="455.5" class="muted">ObjectBox</text>
 <rect x="120" y="445.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="120" y="445.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="336" y="455.5" class="v">25.6 ms</text>
+<text x="336" y="455.5" class="v">13.0 ms</text>
 <text x="450" y="364" class="p">Individual writes, issued at once (200)</text>
 <text x="450" y="392.5" class="muted">Hive CE</text>
 <rect x="542" y="382.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="382.5" width="62.82" height="12" rx="4" fill="#98A1B2"/>
-<text x="758" y="392.5" class="v">4.90 ms</text>
+<rect x="542" y="382.5" width="59.21" height="12" rx="4" fill="#98A1B2"/>
+<text x="758" y="392.5" class="v">4.67 ms</text>
 <text x="450" y="413.5" class="own">data_x Box</text>
 <rect x="542" y="403.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
-<rect x="542" y="403.5" width="46.85" height="12" rx="4" fill="#157A3C"/>
-<text x="758" y="413.5" class="v best">3.65 ms</text>
+<rect x="542" y="403.5" width="54.37" height="12" rx="4" fill="#157A3C"/>
+<text x="758" y="413.5" class="v best">4.29 ms</text>
 <text x="450" y="434.5" class="own">data_x Table</text>
 <rect x="542" y="424.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="542" y="424.5" width="82.4" height="12" rx="4" fill="#B98A2E"/>
-<text x="758" y="434.5" class="v">6.43 ms</text>
+<text x="758" y="434.5" class="v">6.50 ms</text>
 <text x="450" y="455.5" class="muted">ObjectBox</text>
 <rect x="542" y="445.5" width="206" height="12" rx="4" fill="#F0F2F6"/>
 <rect x="542" y="445.5" width="206" height="12" rx="4" fill="#98A1B2"/>
-<text x="758" y="455.5" class="v">835.9 ms</text>
+<text x="758" y="455.5" class="v">819.0 ms</text>
 <text x="28.0" y="486" class="note">Bar cut short to keep the others readable: ObjectBox in “Individual writes, issued at once (200)”. The label shows the exact value.</text>
 </svg>

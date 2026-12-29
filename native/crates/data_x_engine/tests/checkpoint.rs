@@ -166,6 +166,99 @@ fn explicit_checkpoint_after_background_copies() {
     reopened.begin_read().unwrap().check_integrity().unwrap();
 }
 
+fn wal_len(db: &Database) -> u64 {
+    std::fs::metadata(wal_of(db.path())).unwrap().len()
+}
+const WAL_HEADER: u64 = 48;
+
+#[test]
+fn an_explicit_checkpoint_shrinks_the_wal_file() {
+    let dir = TempDir::new("ckpt-shrink");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);
+    create(&db);
+    for (round, wait) in [(1, true), (2, false)] {
+        write_round(&db, round);
+        assert!(wal_len(&db) > WAL_HEADER);
+        let reader = db.begin_read().unwrap();
+        if !wait {
+            assert!(!db.checkpoint(false).unwrap());
+            assert!(wal_len(&db) > WAL_HEADER, "the reader needs the WAL");
+        }
+        drop(reader);
+        assert!(db.checkpoint(wait).unwrap());
+        assert_eq!(wal_len(&db), WAL_HEADER);
+        db.release_memory().unwrap();
+        assert_eq!(round_of(&db.begin_read().unwrap()), round);
+    }
+    // Also when an automatic checkpoint has emptied the WAL before.
+    assert!(db.checkpoint(true).unwrap());
+    write_round(&db, 3);
+    drop(db);
+    assert_eq!(round_of(&open(&dir.db()).begin_read().unwrap()), 3);
+}
+
+#[test]
+fn an_empty_wal_that_kept_its_size_is_cut_too() {
+    let dir = TempDir::new("ckpt-empty");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 16);
+    create(&db);
+    for round in 1..=40 {
+        write_round(&db, round);
+    }
+    wait_until("a small WAL", || {
+        if db.stats().unwrap().wal_frames > 0 {
+            write_round(&db, 41);
+        }
+        db.stats().unwrap().wal_frames == 0
+    });
+    assert!(db.checkpoint(false).unwrap());
+    assert_eq!(wal_len(&db), WAL_HEADER);
+}
+
+#[test]
+fn a_stream_of_commits_cannot_grow_the_wal_without_bound() {
+    let dir = TempDir::new("ckpt-stream");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 32);
+    create(&db);
+    let writers: Vec<_> = (0..2u64)
+        .map(|t| {
+            let db = db.clone();
+            std::thread::spawn(move || {
+                let mut longest = 0;
+                for i in 0..1500u64 {
+                    let mut w = db.begin_write().unwrap();
+                    w.put("c", &id(t), &i.to_le_bytes(), &[]).unwrap();
+                    w.commit().unwrap();
+                    longest = longest.max(db.stats().unwrap().wal_frames);
+                }
+                longest
+            })
+        })
+        .collect();
+    // 9000 frames in all. What is written while a checkpoint copies depends on
+    // the disk, so the bound is generous.
+    for w in writers {
+        let longest = w.join().unwrap();
+        assert!(longest < 3_000, "{longest} frames");
+    }
+    db.begin_read().unwrap().check_integrity().unwrap();
+}
+
+#[test]
+fn the_checkpoint_thread_gives_up_on_a_long_transaction() {
+    let dir = TempDir::new("ckpt-long-write");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = 4);
+    create(&db);
+    write_round(&db, 1);
+    let w = db.begin_write().unwrap(); // the WAL is over twice its limit by now
+    std::thread::sleep(Duration::from_millis(20));
+    let start = Instant::now();
+    drop(db); // joins the thread, which may be waiting for `w`
+    assert!(start.elapsed() < Duration::from_secs(5));
+    drop(w);
+    assert_eq!(round_of(&open(&dir.db()).begin_read().unwrap()), 1);
+}
+
 #[test]
 fn try_begin_write_never_blocks() {
     let dir = TempDir::new("try-write");

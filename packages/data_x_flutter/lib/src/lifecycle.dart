@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:data_x_core/data_x_core.dart';
 import 'package:flutter/widgets.dart';
 
@@ -15,8 +17,22 @@ final class DataXLifecycle with WidgetsBindingObserver {
   /// Starts managing [db] until [detach] or the database is closed.
   static void attach(DataX db) {
     final self = _instance;
-    if (self._databases.isEmpty) WidgetsBinding.instance.addObserver(self);
+    if (self._databases.isEmpty) {
+      if (_inPlainTest) return;
+      WidgetsBinding.instance.addObserver(self);
+    }
     self._databases.add(db);
+  }
+
+  /// Whether this is a unit test without widgets: there is no lifecycle to follow.
+  static bool get _inPlainTest {
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) return false;
+    try {
+      WidgetsBinding.instance;
+      return false;
+    } on Object {
+      return true;
+    }
   }
 
   /// Stops managing [db].

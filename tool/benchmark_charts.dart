@@ -1,11 +1,12 @@
-// Draws the README's benchmark charts from measured results.
+// Draws the README's benchmark charts and fills its tables from measured results.
 //
-//   dart run tool/benchmark_charts.dart [results.json]
+//   dart run tool/benchmark_charts.dart [results.json ...]
 //
-// Reads assets/benchmark/results.json (given a path, that file is copied there
-// first: the benchmark writes packages/data_x_flutter/example/build/benchmark/
-// results.json) and writes assets/benchmark/<chart>-{light,dark}.svg. The
-// tables in README.md are kept by hand from the same run's results.md.
+// Given the results of one or more runs (each writes packages/data_x_flutter/
+// example/build/benchmark/results.json: copy it away in between), their medians
+// go to assets/benchmark/results.json first. From that file it writes
+// assets/benchmark/<chart>-{light,dark}.svg and the numbers in the tables of the
+// root README.md.
 
 import 'dart:convert';
 import 'dart:io';
@@ -69,6 +70,31 @@ const _charts = <_Chart>[
   ),
 ];
 
+/// Row of each metric in the README's tables.
+const _rows = {
+  'Batch write': 'Batch write (10,000 objects, one transaction)',
+  'Open & read': 'Open & read all 10,000',
+  'Random reads': '1,000 random reads',
+  'Individual writes': '200 individual writes (each its own transaction)',
+  'Encrypted batch write': 'Encrypted batch write',
+  'Encrypted open & read': 'Encrypted open & read',
+  'Compaction time': 'Compaction time',
+  'Compaction peak memory': 'Compaction peak memory (MB)',
+  '1 MiB batch write': '32 × 1 MiB batch write',
+  '1 MiB reopen': '32 × 1 MiB reopen & read',
+  'Batch write peak': 'Batch write peak memory (MB)',
+  'Open peak': 'Open peak memory (MB)',
+  'Open and read peak': 'Open & read peak memory (MB)',
+  'Database size': 'Database size (MB)',
+  'Get every id': 'Get every id in order (10,000)',
+  'Find by unique email': '1,000 lookups by unique email',
+  'Count age ranges': '100 counts over an age range (index)',
+  'Update all (one transaction)': 'Update all 10,000 (one transaction)',
+  'Individual writes, issued concurrently': '200 individual writes, issued at once',
+  'Delete half (one transaction)': 'Delete half (one transaction)',
+  'Database size after deleting half + compaction': 'Size after deleting half + compaction (MB)',
+};
+
 /// Bar colors checked for color blindness and contrast on their surface: gold
 /// (the logo's) for data_x, green for the best value, gray for the others.
 typedef _Theme = ({
@@ -118,7 +144,7 @@ void main(List<String> args) {
   final data = File('$root/assets/benchmark/results.json');
   if (args.isNotEmpty) {
     data.parent.createSync(recursive: true);
-    File(args.first).copySync(data.path);
+    data.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(_median(args))}\n');
   }
   final json = jsonDecode(data.readAsStringSync()) as Map<String, Object?>;
   final values = <String, Map<String, double?>>{};
@@ -137,6 +163,8 @@ void main(List<String> args) {
     return;
   }
 
+  _fillTables(File('$root/README.md'), values);
+  stdout.writeln('updated README.md');
   for (final chart in _charts) {
     for (final MapEntry(key: name, value: theme) in _themes.entries) {
       final file = File('${data.parent.path}/${chart.file}-$name.svg');
@@ -145,6 +173,63 @@ void main(List<String> args) {
     }
   }
 }
+
+/// The runs in [files] as one: the median of every value.
+Map<String, Object?> _median(List<String> files) {
+  final runs = [for (final f in files) jsonDecode(File(f).readAsStringSync()) as Map<String, Object?>];
+  List<Map<String, Object?>> results(Map<String, Object?> run) => (run['results']! as List).cast();
+  final first = results(runs.first);
+  return {
+    ...runs.first,
+    'runs': runs.length,
+    'results': [
+      for (final (i, r) in first.indexed)
+        {
+          ...r,
+          'value': _middle([
+            for (final run in runs)
+              switch (results(run)[i]) {
+                final o when o['metric'] == r['metric'] && o['engine'] == r['engine'] =>
+                  (o['value'] as num?)?.toDouble(),
+                _ => throw FormatException('the runs hold different results: ${r['metric']}'),
+              },
+          ]),
+        },
+    ],
+  };
+}
+
+double? _middle(List<double?> values) {
+  final v = values.nonNulls.toList()..sort();
+  if (v.isEmpty) return null;
+  return (v[(v.length - 1) ~/ 2] + v[v.length ~/ 2]) / 2;
+}
+
+/// Puts [values] into the tables of the root README, the best of each row in bold
+/// green (GitHub has no other way to color text than math).
+void _fillTables(File readme, Map<String, Map<String, double?>> values) {
+  var text = readme.readAsStringSync();
+  for (final MapEntry(key: metric, value: label) in _rows.entries) {
+    final row = RegExp('^\\| ${RegExp.escape(label)} \\|.*\$', multiLine: true);
+    if (row.allMatches(text).length != 1) throw StateError('README.md needs one table row "$label"');
+    final cells = [for (final e in _engines) values[metric]![e]];
+    final shown = [for (final v in cells) v == null ? '—' : _number(v)];
+    // By what the reader sees: equal numbers are equally good.
+    final best = cells.nonNulls.map((v) => double.parse(_number(v))).reduce(min);
+    text = text.replaceFirst(
+      row,
+      '| $label | ${[for (final s in shown) double.tryParse(s) == best ? r'$\color{green}{\text{'
+                  '${_bold(s)}'
+                  r'}}\Rule{0pt}{1em}{0.4em}$' : s].join(' | ')} |',
+    );
+  }
+  readme.writeAsStringSync(text);
+}
+
+String _bold(String number) =>
+    number.replaceAllMapped(RegExp('[0-9]'), (d) => String.fromCharCode(0x1D7EC + int.parse(d[0]!)));
+
+String _number(double value) => value.toStringAsFixed(value < 9.995 ? 2 : 1);
 
 String _draw(_Chart chart, _Theme theme, Map<String, Map<String, double?>> values, Map<String, String> units) {
   final panelHeight = _titleHeight + _engines.length * _rowHeight;
@@ -235,7 +320,7 @@ String? _drawPanel(
       out.writeln('<text x="${_n(track)}" y="${_n(middle + 4)}" class="note">not supported</text>');
       continue;
     }
-    final isBest = value == best;
+    final isBest = _number(value) == _number(best);
     final width = max(2.0, min(value / scale, 1) * _trackWidth);
     final color = isBest
         ? theme.best
@@ -259,8 +344,7 @@ String _bar(double x, double y, double width, String color) =>
     'rx="${_n(min(4.0, width / 2))}" fill="$color"/>';
 
 /// The precision of the README's tables.
-String _label(double? value, String unit) =>
-    value == null ? 'not supported' : '${value.toStringAsFixed(value < 9.995 ? 2 : 1)} $unit';
+String _label(double? value, String unit) => value == null ? 'not supported' : '${_number(value)} $unit';
 
 /// A coordinate without needless decimals.
 String _n(num v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');

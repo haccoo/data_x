@@ -153,6 +153,39 @@ void main() {
     await db.close();
   });
 
+  test('a key that cannot be read right now is not a lost one', () async {
+    final storage = DataXFlutter.useTestStorage(root.path);
+    final db = _AppDatabase('locked', encryption: .managed);
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.close();
+    final file = File('${root.path}/no_backup/locked.dx');
+    final bytes = file.readAsBytesSync();
+
+    storage.available = false;
+    await expectLater(db.open(), throwsA(isA<KeyUnavailableException>().having((e) => e.code, 'code', -201)));
+    await expectLater(db.repair(), throwsA(isA<KeyUnavailableException>()));
+    expect(file.readAsBytesSync(), bytes);
+    // Nor is a first open left with a file whose key was not stored.
+    await expectLater(_AppDatabase('fresh', encryption: .managed).open(), throwsA(isA<KeyUnavailableException>()));
+    expect(File('${root.path}/no_backup/fresh.dx').existsSync(), isFalse);
+
+    storage.available = true;
+    await db.open();
+    expect(db.settings.getSync('k'), 'v');
+    await db.close();
+    storage.keys.clear();
+    await expectLater(db.open(), throwsA(isA<KeyLostException>()));
+  });
+
+  test('without any platform side the error is the one of the channel', () async {
+    DataXFlutter.hostApi = DataXHostApi();
+    await expectLater(
+      DataXFlutter.open('none', encryption: .managed, directory: root.path),
+      throwsA(isA<PlatformException>()),
+    );
+  });
+
   test('a plain database opened as managed is not reported as a lost key', () async {
     final plain = _AppDatabase('mixed', excludeFromBackup: true);
     await plain.open();

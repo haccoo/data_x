@@ -25,6 +25,11 @@ final class WrongKeyException(super.code, super.message) extends DataXException;
 /// To start over, delete the database (`deleteDatabase()`) and open it again.
 final class KeyLostException(super.code, super.message) extends DataXException;
 
+/// The platform's secure storage could not hand over (or store) the managed key
+/// right now, for example before the device is unlocked for the first time after a
+/// restart. Nothing was changed and the key is not lost: try again later.
+final class KeyUnavailableException(super.code, super.message) extends DataXException;
+
 /// The database was written by a newer version of the app (its schema version)
 /// or of data_x (its file format). Nothing was changed.
 final class UnsupportedVersionException(super.code, super.message) extends DataXException;

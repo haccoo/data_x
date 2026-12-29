@@ -368,6 +368,13 @@ abstract class DataXContext({
     return report;
   }
 
+  /// The damaged files that [repair], [restoreFrom] and [onCorruption] kept for this
+  /// database (`<name>.dx.damaged-<date>`), oldest first.
+  Future<List<File>> damagedFiles() async => damagedFilesOf(await databasePath(_openedIn ?? directory));
+
+  /// Deletes the [damagedFiles]. The database itself stays as it is.
+  Future<void> deleteDamagedFiles() async => deleteDamagedFilesOf(await databasePath(_openedIn ?? directory));
+
   /// Closes, runs [action] on the files and opens again; after a failure only
   /// when the database was open.
   Future<void> _swap(Future<void> Function() action) async {

@@ -16,7 +16,7 @@
 use std::ops::Bound;
 use std::sync::Arc;
 
-use crate::btree::{self, OVF_NEXT};
+use crate::btree::{self, OVF_NEXT, Tree};
 use crate::catalog::ReadOps;
 use crate::error::{DxError, Result};
 use crate::node::{self, LeafValue};
@@ -54,10 +54,10 @@ pub struct Compaction {
 pub(crate) fn relocate(w: &mut WriteTxn) -> Result<Compaction> {
     let before = w.meta().page_count;
     for info in w.collections()? {
-        let root = rebuild(w, info.root)?;
+        let root = rebuild(w, info.tree())?;
         w.set_root(&info.name, None, root)?;
         for idx in info.indexes.iter() {
-            let root = rebuild(w, idx.root)?;
+            let root = rebuild(w, idx.tree())?;
             w.set_root(&info.name, Some(idx.id), root)?;
         }
     }
@@ -105,9 +105,9 @@ pub(crate) fn relocate(w: &mut WriteTxn) -> Result<Compaction> {
 
 /// Copies the tree at `old` into a new tree in key order, frees the old one and
 /// returns the new root. Entries are copied in batches of a few MiB.
-fn rebuild(w: &mut WriteTxn, old: PageId) -> Result<PageId> {
+fn rebuild(w: &mut WriteTxn, Tree { root: old, tag }: Tree) -> Result<PageId> {
     const BATCH_BYTES: usize = 4 << 20;
-    let new = btree::create(w)?;
+    let new = btree::create(w, tag)?;
     let mut after: Option<Vec<u8>> = None;
     loop {
         let mut batch: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
@@ -121,7 +121,7 @@ fn rebuild(w: &mut WriteTxn, old: PageId) -> Result<PageId> {
         let Some((last, _)) = batch.last() else { break };
         after = Some(last.clone());
         for (k, v) in &batch {
-            btree::put_hinted(w, new, k, v, true)?;
+            btree::put_hinted(w, Tree { root: new, tag }, k, v, true)?;
         }
     }
     btree::destroy(w, old)?;

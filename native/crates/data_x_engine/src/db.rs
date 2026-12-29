@@ -8,8 +8,10 @@ use std::sync::{
     Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
 };
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use crate::cache::{MAIN_FILE, PageCache, SharedPage};
+use crate::catalog;
 use crate::cipher::PageCipher;
 use crate::compact::Compaction;
 use crate::crypto::{self, EncryptionKey};
@@ -97,6 +99,18 @@ struct Ckpt {
     backfilled: u64,
 }
 
+/// The slot of the single writer.
+#[derive(Default)]
+struct WriterSlot {
+    busy: bool,
+    /// The checkpoint thread takes the slot next: under a stream of commits it
+    /// would otherwise never find it free, and the WAL would grow without bound.
+    reserved: bool,
+}
+
+/// How long the checkpoint thread keeps the slot reserved for itself.
+const RESERVE: Duration = Duration::from_millis(100);
+
 /// Wakes the checkpoint thread.
 #[derive(Default)]
 pub(crate) struct Wake {
@@ -163,7 +177,7 @@ pub(crate) struct Shared {
     pub state: RwLock<Committed>,
     pub cache: Mutex<PageCache>,
     pub wal: Mutex<WalWriter>,
-    writer_busy: Mutex<bool>,
+    writer: Mutex<WriterSlot>,
     writer_cv: Condvar,
     gate: Mutex<Gate>,
     gate_cv: Condvar,
@@ -265,7 +279,7 @@ impl Database {
             }),
             cache: Mutex::new(PageCache::new(options.cache_pages)),
             wal: Mutex::new(recovered.writer),
-            writer_busy: Mutex::new(false),
+            writer: Mutex::new(WriterSlot::default()),
             writer_cv: Condvar::new(),
             gate: Mutex::new(Gate::default()),
             gate_cv: Condvar::new(),
@@ -367,7 +381,9 @@ impl Database {
     /// generation. Frames still needed by active readers stay in the WAL: with
     /// `wait == false` the reset is then skipped (returning `false`); with
     /// `wait == true` new readers are held back until the current ones finish.
-    /// Checkpoints also run automatically on the engine's checkpoint thread.
+    /// After a reset the WAL file is cut to its header; automatic checkpoints on
+    /// the engine's checkpoint thread keep its size, since the next commits
+    /// would only have to grow it again.
     pub fn checkpoint(&self, wait: bool) -> Result<bool> {
         self.shared.acquire_writer()?;
         let r = self.shared.checkpoint(wait);
@@ -455,11 +471,12 @@ pub(crate) fn create_new(path: &Path, key: Option<&EncryptionKey>) -> Result<()>
         txn_id: 0,
     }
     .encode_into(&mut mp);
+    let mut cp = new_page();
+    node::init(&mut cp[..], kind::LEAF, node::CATALOG_TAG);
+    catalog::write_copy(&mut mp, &cp);
     cipher.seal(META_PAGE, &mut mp)?;
     buf[PAGE_SIZE..2 * PAGE_SIZE].copy_from_slice(&mp[..]);
 
-    let mut cp = new_page();
-    node::init(&mut cp[..], kind::LEAF);
     cipher.seal(CATALOG_ROOT_INITIAL, &mut cp)?;
     buf[2 * PAGE_SIZE..].copy_from_slice(&cp[..]);
 
@@ -580,32 +597,59 @@ impl Shared {
     }
 
     fn acquire_writer(&self) -> Result<()> {
-        let mut busy = lock(&self.writer_busy)?;
-        while *busy {
-            busy = self
+        let mut slot = lock(&self.writer)?;
+        while slot.busy || slot.reserved {
+            slot = self
                 .writer_cv
-                .wait(busy)
+                .wait(slot)
                 .map_err(|_| DxError::corrupt("internal lock poisoned"))?;
         }
-        *busy = true;
+        slot.busy = true;
         Ok(())
     }
 
+    /// Takes the writer slot before any other waiter, giving up after
+    /// [`RESERVE`] (a transaction may stay open for long). For the checkpoint
+    /// thread, which must not hold `ckpt` meanwhile: an explicit checkpoint
+    /// takes the slot first and `ckpt` second.
+    fn acquire_writer_next(&self) -> Result<bool> {
+        let mut slot = lock(&self.writer)?;
+        slot.reserved = true;
+        let (mut slot, _) = self
+            .writer_cv
+            .wait_timeout_while(slot, RESERVE, |s| s.busy)
+            .map_err(|_| DxError::corrupt("internal lock poisoned"))?;
+        slot.reserved = false;
+        if slot.busy {
+            return Ok(false); // whoever holds it wakes the next one
+        }
+        slot.busy = true;
+        Ok(true)
+    }
+
     fn try_acquire_writer(&self) -> Result<bool> {
-        let mut busy = lock(&self.writer_busy)?;
-        if *busy {
+        let mut slot = lock(&self.writer)?;
+        if slot.busy || slot.reserved {
             return Ok(false);
         }
-        *busy = true;
+        slot.busy = true;
         Ok(true)
     }
 
     pub(crate) fn release_writer(&self) {
-        if let Ok(mut busy) = self.writer_busy.lock() {
-            *busy = false;
-            self.writer_cv.notify_one();
-        }
+        self.free_writer_slot();
         self.retry_checkpoint();
+    }
+
+    fn free_writer_slot(&self) {
+        if let Ok(mut slot) = self.writer.lock() {
+            slot.busy = false;
+            if slot.reserved {
+                self.writer_cv.notify_all(); // the checkpoint thread is one of them
+            } else {
+                self.writer_cv.notify_one();
+            }
+        }
     }
 
     pub(crate) fn sync_wal(&self) -> Result<()> {
@@ -638,31 +682,53 @@ impl Shared {
     /// Automatic checkpoint on the checkpoint thread. Neither copying nor the
     /// main-file fsync holds the writer slot or blocks readers; the WAL reset
     /// takes the writer slot only if it is free and blocks readers only for an
-    /// in-memory switch.
+    /// in-memory switch. Only when the WAL has grown to twice its limit does the
+    /// next commit wait for the reset.
     fn checkpoint_background(&self) -> Result<bool> {
         let mut ck = lock(&self.ckpt)?;
         self.backfill(&mut ck)?;
         if !self.try_acquire_writer()? {
             // Set before the writer can finish: its release retries.
             self.ckpt_pending.store(true, Ordering::Release);
-            if self.try_acquire_writer()? {
-                self.ckpt_pending.store(false, Ordering::Release);
-            } else {
+            let mut taken = self.try_acquire_writer()?;
+            if !taken && self.wal_must_shrink()? {
+                drop(ck);
+                taken = self.acquire_writer_next()?;
+                if !taken {
+                    return Ok(false);
+                }
+                ck = match lock(&self.ckpt) {
+                    Ok(ck) => ck,
+                    Err(e) => {
+                        self.free_writer_slot();
+                        return Err(e);
+                    }
+                };
+            }
+            if !taken {
                 return Ok(false);
             }
+            self.ckpt_pending.store(false, Ordering::Release);
         }
         let reset = self.reset_wal(&mut ck);
         // Release without retrying on our own behalf (a pending retry belongs
         // to the reader that leaves last).
-        if let Ok(mut busy) = self.writer_busy.lock() {
-            *busy = false;
-            self.writer_cv.notify_one();
-        }
+        self.free_writer_slot();
         match reset? {
             Reset::Started => self.sync_wal().map(|()| true),
             Reset::Empty => Ok(true),
             Reset::Busy => Ok(false),
         }
+    }
+
+    /// Whether the WAL is far beyond its limit and no reader stands in the way.
+    fn wal_must_shrink(&self) -> Result<bool> {
+        let frames = {
+            let st = read(&self.state)?;
+            st.max_frame - st.base
+        };
+        Ok(frames >= self.options.checkpoint_frames.saturating_mul(2)
+            && lock(&self.gate)?.readers.is_empty())
     }
 
     /// Checkpoint; the caller must own the writer slot.
@@ -689,8 +755,10 @@ impl Shared {
             .backfill(&mut ck)
             .and_then(|()| self.reset_wal(&mut ck))
             .and_then(|reset| {
-                if truncate && wait && reset != Reset::Busy {
-                    self.truncate_main_file()?;
+                if reset != Reset::Busy {
+                    if truncate && wait {
+                        self.truncate_main_file()?;
+                    }
                     self.trim_wal()?;
                 }
                 Ok(reset)
@@ -852,8 +920,6 @@ impl Drop for Shared {
     fn drop(&mut self) {
         // Every transaction holds an Arc<Shared>, so nobody can be reading or
         // writing here.
-        if let Ok(true) = self.checkpoint(false) {
-            let _ = self.trim_wal();
-        }
+        let _ = self.checkpoint(false);
     }
 }

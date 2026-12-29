@@ -693,7 +693,10 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 
   DataXStats stats() => _native.stats();
 
-  /// Copies the WAL into the main file (also runs automatically).
+  /// Copies the WAL into the main file and empties the WAL file (the copying also
+  /// runs automatically, but keeps the size of the WAL file for the next commits).
+  /// Readers in other isolates may still need the WAL: with [wait] this waits for
+  /// them, else it returns false and leaves the WAL.
   bool checkpoint({bool wait = true}) {
     if (_scope != null || _active != null) throw StateError('data_x: checkpoint inside a write transaction');
     _dropCachedRead();

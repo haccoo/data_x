@@ -1,16 +1,17 @@
 //! Repair: a new database from every record of a damaged one that can still be read.
 //!
-//! The damaged files are only read. Trees are walked from the catalog down; a page
-//! that fails its checksum loses what is below it and nothing else. Records are
-//! copied without their index entries: the caller knows the indexes and rebuilds
-//! them, as after any change of the indexes. What cannot be read is counted, never
-//! hidden.
+//! The damaged files are only read. Trees are walked from the catalog down. A page
+//! that fails its checksum hides what is below it; those pages are found by looking
+//! at every page of the file that no tree reaches (see [`Damaged::strays`]), so only
+//! the records on damaged pages themselves are lost. Records are copied without their
+//! index entries: the caller knows the indexes and rebuilds them, as after any change
+//! of the indexes. What cannot be read is counted, never hidden.
 //!
-//! Header and meta page can be replaced: the catalog root never moves (see
-//! `CATALOG_ROOT_INITIAL`), and the rest of them only matters to a running engine,
-//! except the salt that a passphrase needs. Only the catalog has no substitute:
-//! tree pages do not say to which collection they belong.
+//! Header, meta page and catalog can be replaced: the catalog root never moves (see
+//! `CATALOG_ROOT_INITIAL`), the meta page holds a copy of the catalog, and the rest of
+//! them only matters to a running engine, except the salt that a passphrase needs.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
@@ -24,9 +25,11 @@ use crate::db::{Database, Options, create_new, wal_path};
 use crate::error::{DxError, Result};
 use crate::header::{FileHeader, Meta};
 use crate::node;
-use crate::page::{CATALOG_ROOT_INITIAL, META_PAGE, PAGE_SIZE, PageId, new_page};
+use crate::page::{
+    CATALOG_ROOT_INITIAL, META_PAGE, PAGE_SIZE, PageId, USABLE, get_u32, kind, new_page,
+};
 use crate::pio;
-use crate::txn::{PageReader, PageRef};
+use crate::txn::{FL_COUNT, FL_IDS, FL_NEXT, PageReader, PageRef, WriteTxn};
 use crate::wal::{Recovered, WalWriter};
 
 /// What [`repair`] could read of one collection.
@@ -59,18 +62,8 @@ pub fn repair(
 ) -> Result<RepairReport> {
     let old = Damaged::open(path.as_ref(), key)?;
     let mut report = RepairReport::default();
-    let mut infos: Vec<CollectionInfo> = Vec::new();
-    old.page(CATALOG_ROOT_INITIAL)?; // nothing can be repaired without it
-    let whole = old.walk(CATALOG_ROOT_INITIAL, |cells| {
-        for (name, entry) in cells {
-            match entry.and_then(|e| CollectionInfo::decode(&name, &e)) {
-                Ok(info) => infos.push(info),
-                Err(_) => report.collections_missing = true,
-            }
-        }
-        Ok(())
-    })?;
-    report.collections_missing |= !whole;
+    let mut seen = Seen::default();
+    let infos = old.catalog(&mut seen, &mut report.collections_missing)?;
 
     create_new(target.as_ref(), key)?;
     let new = Database::open(
@@ -81,40 +74,52 @@ pub fn repair(
             ..Options::default()
         },
     )?;
+    let mut copies: Vec<Copy<'_>> = Vec::with_capacity(infos.len());
     for info in &infos {
         let mut w = new.begin_write()?;
         w.create_collection(&info.name, info.kind)?;
         w.commit()?;
-        let mut open = None;
-        let (mut recovered, mut bytes) = (0u64, 0usize);
-        old.walk(info.root, |cells| {
-            let w = match &mut open {
-                Some(w) => w,
-                None => open.insert(new.begin_write()?),
-            };
-            for (k, record) in cells {
-                let Ok(record) = record else { continue };
-                let Ok(start) = catalog::payload_offset(&record) else {
-                    continue;
-                };
-                if !w.put(&info.name, &k, &record[start..], &[])? {
-                    recovered += 1;
-                }
-                bytes += k.len() + record.len();
-            }
-            if bytes >= BATCH_BYTES {
-                bytes = 0;
-                if let Some(w) = open.take() {
-                    w.commit()?;
-                }
-            }
-            Ok(())
-        })?;
-        let mut w = match open {
-            Some(w) => w,
-            None => new.begin_write()?,
+        let mut copy = Copy {
+            new: &new,
+            info,
+            open: None,
+            bytes: 0,
+            recovered: 0,
+            gaps: Vec::new(),
         };
+        copy.gaps = old
+            .walk(info.root, info.tag, &mut seen, |cells| copy.put(cells))?
+            .gaps;
+        copy.commit()?;
+        copies.push(copy);
+    }
+    if copies.iter().any(|c| !c.gaps.is_empty()) {
+        // Every other tree has to be known too, to tell which pages none of them reaches.
+        let mut index_gaps = false;
+        for idx in infos.iter().flat_map(|i| i.indexes.iter()) {
+            index_gaps |= !old.reach(idx.root, idx.tag, &mut seen)?.gaps.is_empty();
+        }
+        let trees: Vec<(u32, &[Gap])> = copies
+            .iter()
+            .map(|c| (c.info.tag, c.gaps.as_slice()))
+            .collect();
+        // Pages without a tag can only belong to the one tree that misses some.
+        let single = !index_gaps && !report.collections_missing;
+        let strays = old.strays(&trees, single, &seen)?;
+        for (copy, pages) in copies.iter_mut().zip(strays) {
+            for id in pages {
+                let page = old.page(id)?;
+                copy.put(old.cells(&page[..], |_| true).0)?;
+            }
+            copy.commit()?;
+        }
+    }
+    for copy in copies {
+        let Copy {
+            info, recovered, ..
+        } = copy;
         // Ids of lost records are not handed out again.
+        let mut w = new.begin_write()?;
         w.raise_next_id(&info.name, info.next_id)?;
         w.commit()?;
         report.collections.push(RepairedCollection {
@@ -128,6 +133,65 @@ pub fn repair(
     Ok(report)
 }
 
+/// Copies the records of one collection into the new database.
+struct Copy<'a> {
+    new: &'a Database,
+    info: &'a CollectionInfo,
+    open: Option<WriteTxn>,
+    bytes: usize,
+    recovered: u64,
+    /// Key ranges whose pages could not be read.
+    gaps: Vec<Gap>,
+}
+
+impl Copy<'_> {
+    fn put(&mut self, cells: Cells) -> Result<()> {
+        let w = match &mut self.open {
+            Some(w) => w,
+            None => self.open.insert(self.new.begin_write()?),
+        };
+        for (k, record) in cells {
+            let Ok(record) = record else { continue };
+            let Ok(start) = catalog::payload_offset(&record) else {
+                continue;
+            };
+            if !w.put(&self.info.name, &k, &record[start..], &[])? {
+                self.recovered += 1;
+            }
+            self.bytes += k.len() + record.len();
+        }
+        if self.bytes >= BATCH_BYTES {
+            self.commit()?;
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self) -> Result<()> {
+        self.bytes = 0;
+        match self.open.take() {
+            Some(w) => w.commit().map(|_| ()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A key range (from, up to but not including; `None` = open end) whose page could
+/// not be read.
+type Gap = (Option<Vec<u8>>, Option<Vec<u8>>);
+
+fn inside((lo, hi): &Gap, k: &[u8]) -> bool {
+    lo.as_deref().is_none_or(|lo| k >= lo) && hi.as_deref().is_none_or(|hi| k < hi)
+}
+
+/// Tree pages reached so far.
+type Seen = HashSet<PageId>;
+
+struct Walked {
+    /// Whether everything could be read.
+    whole: bool,
+    gaps: Vec<Gap>,
+}
+
 /// The files of a damaged database, opened for reading only.
 struct Damaged {
     /// Holds the lock that keeps the database closed meanwhile.
@@ -135,6 +199,10 @@ struct Damaged {
     wal: Option<(File, Recovered)>,
     cipher: Box<dyn PageCipher>,
     meta: Meta,
+    /// The copy of the catalog in the meta page.
+    copy: Option<Vec<CollectionInfo>>,
+    /// Whether `meta` was read from the file.
+    meta_read: bool,
 }
 
 /// The cells of one leaf: key, and the value unless its overflow pages are damaged.
@@ -184,60 +252,234 @@ impl Damaged {
                 freelist_count: 0,
                 txn_id: 0,
             },
+            copy: None,
+            meta_read: false,
         };
-        if let Ok(meta) = old.page(META_PAGE).and_then(|p| Meta::decode(&p)) {
+        let meta = old
+            .page(META_PAGE)
+            .and_then(|p| Ok((Meta::decode(&p)?, catalog::read_copy(&p))));
+        if let Ok((meta, copy)) = meta {
             old.meta = meta;
+            old.copy = copy;
+            old.meta_read = true;
         }
         Ok(old)
     }
 
-    /// Calls `visit` with the cells of every readable leaf below `root`, in key
-    /// order. Returns whether every page could be read.
-    fn walk(&self, root: PageId, mut visit: impl FnMut(Cells) -> Result<()>) -> Result<bool> {
-        /// A subtree and the bounds its parent gives for its keys.
-        type Todo = (PageId, Option<Vec<u8>>, Option<Vec<u8>>, usize);
+    /// The collections; sets `missing` when there may be others. Fails when none of
+    /// them can be known.
+    fn catalog(&self, seen: &mut Seen, missing: &mut bool) -> Result<Vec<CollectionInfo>> {
+        let mut infos = Vec::new();
+        let mut add = |cells: Cells| {
+            let mut whole = true;
+            for (name, entry) in cells {
+                match entry.and_then(|e| CollectionInfo::decode(&name, &e)) {
+                    Ok(info) => infos.push(info),
+                    Err(_) => whole = false,
+                }
+            }
+            whole
+        };
+        let root = self.page(CATALOG_ROOT_INITIAL).map(|_| ());
+        if root.is_err()
+            && let Some(copy) = &self.copy
+        {
+            return Ok(copy.clone());
+        }
         let mut whole = true;
-        let mut stack: Vec<Todo> = vec![(root, None, None, 0)];
-        while let Some((id, lo, hi, depth)) = stack.pop() {
+        let walked = self.walk(CATALOG_ROOT_INITIAL, node::CATALOG_TAG, seen, |cells| {
+            whole &= add(cells);
+            Ok(())
+        })?;
+        if !walked.gaps.is_empty() {
+            let trees = [(node::CATALOG_TAG, walked.gaps.as_slice())];
+            for id in self.strays(&trees, false, seen)?.into_iter().flatten() {
+                add(self.cells(&self.page(id)?[..], |_| true).0);
+            }
+        }
+        if infos.is_empty() {
+            root?;
+        }
+        *missing = !whole || !walked.whole;
+        Ok(infos)
+    }
+
+    /// Calls `visit` with the cells of every readable leaf below `root`, in key order.
+    fn walk(
+        &self,
+        root: PageId,
+        tag: u32,
+        seen: &mut Seen,
+        mut visit: impl FnMut(Cells) -> Result<()>,
+    ) -> Result<Walked> {
+        let mut whole = true;
+        let gaps = self.descend(root, tag, seen, |page, range| {
+            let (cells, all) = self.cells(page, |k| inside(range, k));
+            whole &= all;
+            visit(cells)
+        })?;
+        whole &= gaps.is_empty();
+        Ok(Walked { whole, gaps })
+    }
+
+    /// [`Self::walk`] that only finds the pages.
+    fn reach(&self, root: PageId, tag: u32, seen: &mut Seen) -> Result<Walked> {
+        let gaps = self.descend(root, tag, seen, |_, _| Ok(()))?;
+        Ok(Walked {
+            whole: gaps.is_empty(),
+            gaps,
+        })
+    }
+
+    /// Calls `leaf` with every readable leaf below `root` and the range its parent
+    /// gives for its keys. Returns the ranges of the pages that are not readable.
+    fn descend(
+        &self,
+        root: PageId,
+        tag: u32,
+        seen: &mut Seen,
+        mut leaf: impl FnMut(&[u8], &Gap) -> Result<()>,
+    ) -> Result<Vec<Gap>> {
+        let mut gaps = Vec::new();
+        let mut stack: Vec<(PageId, Gap, usize)> = vec![(root, (None, None), 0)];
+        while let Some((id, range, depth)) = stack.pop() {
             let page = match self.page(id) {
-                Ok(p) if depth <= 32 => p,
+                // A page of another tree: the one that belonged here was never written.
+                Ok(p)
+                    if depth <= 32 && is_node(&p[..]) && [0, tag].contains(&node::tag(&p[..])) =>
+                {
+                    p
+                }
                 _ => {
-                    whole = false;
+                    gaps.push(range);
                     continue;
                 }
             };
             let p = &page[..];
-            let n = node::ncells(p);
+            seen.insert(id);
             if node::is_leaf(p) {
-                let inside = |k: &[u8]| {
-                    lo.as_deref().is_none_or(|lo| k >= lo) && hi.as_deref().is_none_or(|hi| k < hi)
-                };
-                let mut cells: Cells = Vec::with_capacity(n);
-                for i in 0..n {
-                    // A key elsewhere belongs to an older version of the page.
-                    if !inside(node::key(p, i)) {
-                        whole = false;
-                        continue;
-                    }
-                    let mut value = Vec::new();
-                    let read = btree::read_value(self, node::leaf_value(p, i), &mut value);
-                    whole &= read.is_ok();
-                    cells.push((node::key(p, i).to_vec(), read.map(|()| value)));
-                }
-                visit(cells)?;
-            } else if node::is_internal(p) {
-                let key = |i: usize| Some(node::key(p, i).to_vec());
-                for i in (0..=n).rev() {
-                    let lo = if i == 0 { lo.clone() } else { key(i - 1) };
-                    let hi = if i == n { hi.clone() } else { key(i) };
-                    stack.push((node::child(p, i), lo, hi, depth + 1));
-                }
-            } else {
-                whole = false;
+                leaf(p, &range)?;
+                continue;
+            }
+            let n = node::ncells(p);
+            let key = |i: usize| Some(node::key(p, i).to_vec());
+            for i in (0..=n).rev() {
+                let lo = if i == 0 { range.0.clone() } else { key(i - 1) };
+                let hi = if i == n { range.1.clone() } else { key(i) };
+                stack.push((node::child(p, i), (lo, hi), depth + 1));
             }
         }
-        Ok(whole)
+        Ok(gaps)
     }
+
+    /// The cells of a leaf whose keys are `wanted`, and whether that is all of it. A
+    /// key outside the range of the leaf belongs to an older version of the page.
+    fn cells(&self, p: &[u8], wanted: impl Fn(&[u8]) -> bool) -> (Cells, bool) {
+        let n = node::ncells(p);
+        let mut whole = true;
+        let mut cells: Cells = Vec::with_capacity(n);
+        for i in 0..n {
+            if !wanted(node::key(p, i)) {
+                whole = false;
+                continue;
+            }
+            let mut value = Vec::new();
+            let read = btree::read_value(self, node::leaf_value(p, i), &mut value);
+            whole &= read.is_ok();
+            cells.push((node::key(p, i).to_vec(), read.map(|()| value)));
+        }
+        (cells, whole)
+    }
+
+    /// For each of `trees` (tag and gaps) the leaves that belong into its gaps although
+    /// no page leads to them, in key order.
+    ///
+    /// A page that no tree reaches may also be a free one, with records as they once
+    /// were. So all of this needs an intact freelist, and a leaf counts only when its
+    /// tag names the tree, its keys lie within one gap and no other leaf claims the
+    /// same range. A leaf without a tag (see [`node`]) counts only with `single` (the
+    /// catalog and every index are intact) and if just one of `trees` has gaps.
+    fn strays(
+        &self,
+        trees: &[(u32, &[Gap])],
+        single: bool,
+        seen: &Seen,
+    ) -> Result<Vec<Vec<PageId>>> {
+        type Leaf = (Vec<u8>, Vec<u8>, PageId); // first key, last key
+        let mut found: Vec<Vec<Leaf>> = vec![Vec::new(); trees.len()];
+        let Some(free) = self.free_pages() else {
+            return Ok(vec![Vec::new(); trees.len()]);
+        };
+        let mut broken = (0..trees.len()).filter(|&t| !trees[t].1.is_empty());
+        let untagged = match (broken.next(), broken.next()) {
+            (Some(t), None) if single => Some(t),
+            _ => None,
+        };
+        for id in CATALOG_ROOT_INITIAL + 1..self.meta.page_count {
+            if seen.contains(&id) || free.contains(&id) {
+                continue;
+            }
+            let Ok(page) = self.page(id) else { continue };
+            let p = &page[..];
+            let n = node::ncells(p);
+            if !node::is_leaf(p) || n == 0 {
+                continue;
+            }
+            let tree = match node::tag(p) {
+                0 => untagged,
+                tag => {
+                    let mut named = (0..trees.len()).filter(|&t| trees[t].0 == tag);
+                    named.next().filter(|_| named.next().is_none())
+                }
+            };
+            let Some(tree) = tree else { continue };
+            let (first, last) = (node::key(p, 0), node::key(p, n - 1));
+            if trees[tree]
+                .1
+                .iter()
+                .any(|g| inside(g, first) && inside(g, last))
+            {
+                found[tree].push((first.to_vec(), last.to_vec(), id));
+            }
+        }
+        Ok(found
+            .into_iter()
+            .map(|mut leaves| {
+                leaves.sort_unstable();
+                let mut kept = Vec::with_capacity(leaves.len());
+                let mut end: Option<&[u8]> = None; // largest key so far
+                for (i, (first, last, id)) in leaves.iter().enumerate() {
+                    let before = end.is_some_and(|end| end >= first.as_slice());
+                    let after = leaves.get(i + 1).is_some_and(|next| next.0 <= *last);
+                    if !before && !after {
+                        kept.push(*id);
+                    }
+                    end = end.max(Some(last));
+                }
+                kept
+            })
+            .collect())
+    }
+
+    /// Every page of the freelist, `None` unless all of it can be read.
+    fn free_pages(&self) -> Option<HashSet<PageId>> {
+        let mut free = HashSet::new();
+        let mut trunk = self.meta.freelist_head;
+        while trunk != 0 {
+            let p = self.page(trunk).ok()?;
+            let count = get_u32(&p[..], FL_COUNT) as usize;
+            if p[0] != kind::FREELIST || FL_IDS + count * 4 > USABLE || !free.insert(trunk) {
+                return None;
+            }
+            free.extend((0..count).map(|i| get_u32(&p[..], FL_IDS + i * 4)));
+            trunk = get_u32(&p[..], FL_NEXT);
+        }
+        (self.meta_read && free.len() == self.meta.freelist_count as usize).then_some(free)
+    }
+}
+
+fn is_node(p: &[u8]) -> bool {
+    node::is_leaf(p) || node::is_internal(p)
 }
 
 impl PageReader for Damaged {
