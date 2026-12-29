@@ -7,7 +7,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -217,29 +217,55 @@ fn an_empty_wal_that_kept_its_size_is_cut_too() {
 
 #[test]
 fn a_stream_of_commits_cannot_grow_the_wal_without_bound() {
+    const RESETS: u64 = 8;
     let dir = TempDir::new("ckpt-stream");
     let db = open_with(&dir.db(), |o| o.checkpoint_frames = 32);
     create(&db);
-    let writers: Vec<_> = (0..2u64)
+    // How long the WAL gets while a checkpoint copies depends on the disk. What
+    // must hold on every disk: it is reset again and again although the writers
+    // never pause, in a time that follows from what one checkpoint costs here.
+    let one = (1..=3)
+        .map(|round| {
+            write_round(&db, round);
+            let start = Instant::now();
+            assert!(db.checkpoint(true).unwrap());
+            start.elapsed()
+        })
+        .max()
+        .unwrap();
+    let limit = Duration::from_secs(4) + one * 100;
+    let resets = Arc::new(AtomicU64::new(0));
+    let start = Instant::now();
+    let writers: Vec<_> = (0..4u64)
         .map(|t| {
-            let db = db.clone();
+            let (db, resets) = (db.clone(), Arc::clone(&resets));
             std::thread::spawn(move || {
-                let mut longest = 0;
-                for i in 0..1500u64 {
+                let (mut last, mut i) = (0, 0u64);
+                while resets.load(Ordering::Relaxed) < RESETS {
                     let mut w = db.begin_write().unwrap();
-                    w.put("c", &id(t), &i.to_le_bytes(), &[]).unwrap();
+                    // Long enough that the slot is hardly ever free by chance.
+                    for _ in 0..50 {
+                        w.put("c", &id(t), &i.to_le_bytes(), &[]).unwrap();
+                        i += 1;
+                    }
                     w.commit().unwrap();
-                    longest = longest.max(db.stats().unwrap().wal_frames);
+                    let frames = db.stats().unwrap().wal_frames;
+                    if t == 0 && frames < last {
+                        resets.fetch_add(1, Ordering::Relaxed);
+                    }
+                    last = frames;
+                    assert!(
+                        frames < 50_000 && start.elapsed() < limit,
+                        "{frames} frames after {:?} of {limit:?}, {} resets",
+                        start.elapsed(),
+                        resets.load(Ordering::Relaxed)
+                    );
                 }
-                longest
             })
         })
         .collect();
-    // 9000 frames in all. What is written while a checkpoint copies depends on
-    // the disk, so the bound is generous.
     for w in writers {
-        let longest = w.join().unwrap();
-        assert!(longest < 3_000, "{longest} frames");
+        w.join().unwrap();
     }
     db.begin_read().unwrap().check_integrity().unwrap();
 }
