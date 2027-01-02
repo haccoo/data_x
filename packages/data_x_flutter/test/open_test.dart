@@ -153,6 +153,24 @@ void main() {
     await db.close();
   });
 
+  test('deleteDatabase() deletes nothing while the key storage cannot be used', () async {
+    final storage = DataXFlutter.useTestStorage(root.path);
+    final db = _AppDatabase('kept', encryption: .managed);
+    await db.open();
+    await db.settings.put('k', 'v');
+    await db.close();
+
+    storage.available = false;
+    await expectLater(db.deleteDatabase(), throwsA(isA<KeyUnavailableException>()));
+    storage.available = true;
+    await db.open();
+    expect(db.settings.getSync('k'), 'v');
+    await db.close();
+    await db.deleteDatabase();
+    expect(storage.keys, isEmpty);
+    expect(File('${root.path}/no_backup/kept.dx').existsSync(), isFalse);
+  });
+
   test('a key that cannot be read right now is not a lost one', () async {
     final storage = DataXFlutter.useTestStorage(root.path);
     final db = _AppDatabase('locked', encryption: .managed);

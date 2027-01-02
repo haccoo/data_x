@@ -119,6 +119,13 @@ final class _WriteScope(final NativeTxn txn) {
 
 typedef _OpenOptions = ({bool create, Durability durability, EncryptionKey? key, int cachePages, int checkpointFrames});
 
+/// WAL recoveries nobody was told about yet, by path. Kept here because the open
+/// that did it may fail afterwards (say, in `onUpgrade`) and be tried again.
+final _walRecoveries = <String, WalRecovery>{};
+
+/// What opening the database at [path] did about a damaged WAL; only once.
+WalRecovery? takeWalRecovery(String path) => _walRecoveries.remove(path);
+
 /// The box data_x keeps the version and the list of indexes in.
 const metaBox = '__dx_meta';
 const _versionKey = 'version';
@@ -177,7 +184,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     );
     // Argon2id takes tens of milliseconds: derive the key off this isolate.
     final address = key != null && key.isPassphrase ? await _openOnIsolate(path, options) : _openAddress(path, options);
-    final db = DataX._(NativeDatabase.fromAddress(address), path, durability);
+    final db = DataX._(NativeDatabase.fromAddress(address), path, durability).._noteWalRecovery();
     try {
       if (db._needsUpgrade(version)) {
         await db.write(() async {
@@ -230,7 +237,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       cachePages: cachePages,
       checkpointFrames: checkpointFrames,
     );
-    final db = DataX._(native, path, durability);
+    final db = DataX._(native, path, durability).._noteWalRecovery();
     try {
       if (db._needsUpgrade(version)) {
         db.writeSync(() {
@@ -247,6 +254,10 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       rethrow;
     }
     return db;
+  }
+
+  void _noteWalRecovery() {
+    if (_native.takeWalRecovery() case final recovery?) _walRecoveries[path] = recovery;
   }
 
   /// Whether the stored version is older than [version] (false for a new database).
@@ -695,10 +706,14 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 
   /// Copies the WAL into the main file and empties the WAL file (the copying also
   /// runs automatically, but keeps the size of the WAL file for the next commits).
-  /// Readers in other isolates may still need the WAL: with [wait] this waits for
-  /// them, else it returns false and leaves the WAL.
+  /// Readers in other isolates may still need the WAL, and a write may be running:
+  /// with [wait] this waits for them, else it returns false and the engine does it
+  /// once they are done. A [write] that is still open in this isolate cannot be
+  /// waited for, so that throws a [StateError] unless [wait] is false.
   bool checkpoint({bool wait = true}) {
-    if (_scope != null || _active != null) throw StateError('data_x: checkpoint inside a write transaction');
+    if (_scope != null || (wait && _active != null)) {
+      throw StateError('data_x: checkpoint inside a write transaction');
+    }
     _dropCachedRead();
     return _native.checkpoint(wait: wait);
   }
@@ -790,6 +805,9 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 void verifyDatabaseFile(String path, EncryptionKey? key, int version) {
   final db = DataX._(NativeDatabase.open(path, create: false, key: key), path, .normal);
   try {
+    if (db._native.takeWalRecovery() case WalRecovery(lostCommits: > 0)) {
+      throw CorruptionException(-2, 'the WAL next to the backup is damaged');
+    }
     db.checkIntegrity();
     db._storedVersion(version);
   } finally {

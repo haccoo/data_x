@@ -10,7 +10,7 @@
 //! `magic`, `version`, `db_id` and `crc` keep their place in every version, so that
 //! a WAL of another version is refused instead of taken for a torn one.
 //! ```text
-//! frame  (32 B + PAGE_SIZE): page_id u32 | commit u32 | salt1 u32 | salt2 u32 | txn_id u64 | crc u32 | pad u32 | page
+//! frame  (32 B + PAGE_SIZE): page_id u32 | commit u32 | salt1 u32 | salt2 u32 | txn_id u64 | crc u32 | !page_id u32 | page
 //! ```
 //! `commit != 0` marks the last frame of a transaction and holds the database page
 //! count after it. `crc` chains every frame to the previous one
@@ -18,10 +18,16 @@
 //! header crc), so recovery stops at the first torn or stale frame. The salts change
 //! on every checkpoint, which invalidates leftover frames when the file is reused.
 //!
+//! Commits behind such a frame (see [`Beyond`]) mean damage, or a power loss before
+//! the WAL was synced. `!page_id` (0 before 0.6.0, ignored by older versions) then
+//! tells whether the header of a damaged frame can be believed: it lies on the
+//! other side of the salts, so one damaged stretch cannot change both unnoticed.
+//!
 //! Frames are numbered globally (never reset); `base` is the global number of the
 //! frame before the first frame in the file. Frame number 0 means "main file".
 
 use std::fs::File;
+use std::ops::Range;
 
 use crate::error::{DxError, Result};
 use crate::page::{PAGE_SIZE, PageId, get_u32, get_u64, put_u32, put_u64};
@@ -35,7 +41,7 @@ pub const FRAME_HEADER: usize = 32;
 pub const FRAME_SIZE: usize = FRAME_HEADER + PAGE_SIZE;
 
 /// Page id → global frame numbers holding committed versions, ascending.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct WalIndex {
     frames: IdMap<PageId, Vec<u64>>,
 }
@@ -99,6 +105,42 @@ pub struct Recovered {
     pub max_frame: u64,
     /// Highest committed transaction id found, if any.
     pub last_txn: Option<u64>,
+    /// Commits behind a frame that is not intact.
+    pub beyond: Option<Beyond>,
+}
+
+/// Commits that the chain of checksums does not reach, because a frame before them
+/// is not intact. Every frame holds a whole page, so the newest state is complete
+/// all the same when each damaged frame was followed by a newer one of its page.
+pub struct Beyond {
+    /// Transaction of the first intact frame behind the damage.
+    pub first_txn: u64,
+    /// Transaction of the last intact commit frame, and its number.
+    pub last_txn: u64,
+    pub max_frame: u64,
+    /// Every intact frame up to `max_frame`.
+    pub index: WalIndex,
+    /// The pages whose newest version was in a damaged frame; `None` when a frame
+    /// does not even tell its page.
+    pub missing: Option<Vec<PageId>>,
+}
+
+/// The header fields of a frame that place it among the others.
+#[derive(Clone, Copy)]
+struct FrameHead {
+    page: PageId,
+    commit: bool,
+    txn: u64,
+}
+
+impl FrameHead {
+    fn of(fh: &[u8]) -> Self {
+        Self {
+            page: get_u32(fh, 0),
+            commit: get_u32(fh, 4) != 0,
+            txn: get_u64(fh, 16),
+        }
+    }
 }
 
 fn header_crc(h: &[u8]) -> u32 {
@@ -157,6 +199,7 @@ impl WalWriter {
             index: WalIndex::default(),
             max_frame: 0,
             last_txn: None,
+            beyond: None,
         })
     }
 
@@ -208,6 +251,8 @@ impl WalWriter {
         let mut crc = writer.last_crc;
         let mut frame_buf = vec![0u8; FRAME_SIZE];
         let total_frames = (len - WAL_HEADER as u64) / FRAME_SIZE as u64;
+        let mut intact = 0;
+        let mut last: Option<FrameHead> = None;
 
         for i in 0..total_frames {
             let off = WAL_HEADER as u64 + i * FRAME_SIZE as u64;
@@ -221,6 +266,8 @@ impl WalWriter {
                 break;
             }
             crc = c;
+            intact = i + 1;
+            last = Some(FrameHead::of(fh));
             let global = i + 1; // base is 0 for a recovered generation
             pending.push((get_u32(fh, 0), global));
             if get_u32(fh, 4) != 0 {
@@ -234,12 +281,102 @@ impl WalWriter {
         }
 
         let max_frame = writer.frames;
+        let beyond = writer.beyond(file, intact..total_frames, crc, last, &index, pending)?;
         Ok(Some(Recovered {
             writer,
             index,
             max_frame,
             last_txn,
+            beyond,
         }))
+    }
+
+    /// Looks for commits in `frames`, whose first one is not intact. `crc` and `last`
+    /// belong to the frame before it; `pending` holds the frames between the last
+    /// commit in `index` and that one.
+    fn beyond(
+        &self,
+        file: &File,
+        frames: Range<u64>,
+        mut crc: u32,
+        last: Option<FrameHead>,
+        index: &WalIndex,
+        mut pending: Vec<(PageId, u64)>,
+    ) -> Result<Option<Beyond>> {
+        let mut found: Option<Beyond> = None;
+        let mut first_txn = None;
+        let mut damaged: Vec<(PageId, u64)> = Vec::new();
+        // The first frame whose header cannot be believed.
+        let mut unknown = None;
+        // Transaction of the frame before, and whether it ended there (if known).
+        let mut before = last.map(|h| (h.txn, Some(h.commit)));
+        let mut buf = vec![0u8; FRAME_SIZE];
+        for i in frames {
+            let global = i + 1;
+            let off = WAL_HEADER as u64 + i * FRAME_SIZE as u64;
+            pio::read_exact_at(file, &mut buf[..FRAME_HEADER], off)?;
+            if get_u32(&buf, 8) != self.salt1 || get_u32(&buf, 12) != self.salt2 {
+                // Left over from an earlier generation, or overwritten.
+                unknown.get_or_insert(global);
+                before = None;
+                continue;
+            }
+            pio::read_exact_at(file, &mut buf[FRAME_HEADER..], off + FRAME_HEADER as u64)?;
+            let (fh, page) = buf.split_at(FRAME_HEADER);
+            let head = FrameHead::of(fh);
+            let intact = frame_crc(crc, fh, page) == get_u32(fh, 24);
+            crc = get_u32(fh, 24);
+            // Commits are numbered without a gap. Frames that a version before 0.6.0
+            // abandoned (it went on writing in front of them) break that order.
+            let follows = match before {
+                Some((txn, Some(true))) => head.txn == txn.wrapping_add(1),
+                Some((txn, Some(false))) => head.txn == txn,
+                Some((txn, None)) => head.txn.wrapping_sub(txn) <= 1,
+                None => true,
+            };
+            if get_u32(fh, 28) != !head.page || !follows {
+                unknown.get_or_insert(global);
+            }
+            before = Some((head.txn, intact.then_some(head.commit)));
+            if !intact {
+                damaged.push((head.page, global));
+                continue;
+            }
+            let first_txn = *first_txn.get_or_insert(head.txn);
+            pending.push((head.page, global));
+            if head.commit {
+                let b = found.get_or_insert_with(|| Beyond {
+                    first_txn,
+                    last_txn: 0,
+                    max_frame: 0,
+                    index: index.clone(),
+                    missing: None,
+                });
+                for (id, f) in pending.drain(..) {
+                    b.index.insert(id, f);
+                }
+                b.last_txn = head.txn;
+                b.max_frame = global;
+            }
+        }
+        if let Some(b) = &mut found
+            && unknown.is_none_or(|f| f > b.max_frame)
+        {
+            damaged.retain(|&(id, f)| {
+                f <= b.max_frame
+                    && b.index
+                        .lookup(id, b.max_frame)
+                        .is_none_or(|newer| newer < f)
+            });
+            b.missing = Some(damaged.into_iter().map(|(id, _)| id).collect());
+        }
+        Ok(found)
+    }
+
+    /// Leaves everything up to frame `frame` behind: the next generation starts
+    /// after it. Nothing may be appended before that.
+    pub fn skip_to(&mut self, frame: u64) {
+        self.frames = self.frames.max(frame - self.base);
     }
 
     fn fresh(checkpoint_seq: u32, base: u64, db_id: u64) -> Self {
@@ -298,6 +435,7 @@ impl WalWriter {
             put_u64(fh, 16, txn_id);
             crc = frame_crc(crc, fh, payload);
             put_u32(fh, 24, crc);
+            put_u32(fh, 28, !*id);
             numbers.push(self.base + self.frames + i as u64 + 1);
         }
         let offset = WAL_HEADER as u64 + self.frames * FRAME_SIZE as u64;

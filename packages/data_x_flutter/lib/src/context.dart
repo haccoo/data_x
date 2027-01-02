@@ -51,7 +51,8 @@ abstract class DataXContext({
 
   /// Deletes the files of this (closed) database, damaged ones that were kept
   /// included, and, with
-  /// `encryption: .managed`, its stored key. An [open] that is still running is
+  /// `encryption: .managed`, its stored key (a [KeyUnavailableException] when that
+  /// cannot be done right now; nothing is deleted then). An [open] that is still running is
   /// closed first; one called meanwhile starts after the deletion.
   ///
   /// The files are looked for where this object opened them last (also when that

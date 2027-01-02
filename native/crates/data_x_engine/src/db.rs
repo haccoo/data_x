@@ -10,6 +10,7 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::backup;
 use crate::cache::{MAIN_FILE, PageCache, SharedPage};
 use crate::catalog;
 use crate::cipher::PageCipher;
@@ -20,8 +21,8 @@ use crate::header::{FileHeader, Meta};
 use crate::node;
 use crate::page::{CATALOG_ROOT_INITIAL, META_PAGE, PAGE_SIZE, PageId, kind, new_page};
 use crate::pio;
-use crate::txn::{ReadTxn, WriteTxn};
-use crate::wal::{FRAME_SIZE, WAL_HEADER, WalIndex, WalWriter};
+use crate::txn::{PageReader, ReadTxn, WriteTxn};
+use crate::wal::{FRAME_SIZE, Recovered, WAL_HEADER, WalIndex, WalWriter};
 
 /// When the WAL fsyncs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -188,10 +189,19 @@ pub(crate) struct Shared {
     /// A background checkpoint could not reset the WAL (a reader or writer was
     /// active): retried when the last reader leaves or the writer finishes.
     ckpt_pending: AtomicBool,
+    /// An explicit checkpoint had to be left to the checkpoint thread, which then
+    /// cuts the WAL file too.
+    trim_wanted: AtomicBool,
     /// Set after a failed fsync: durability can no longer be promised.
     pub poisoned: AtomicBool,
     /// Successful WAL fsyncs since opening (diagnostics, tests).
     pub wal_syncs: AtomicU64,
+    /// Global number of the last frame known to be on stable storage.
+    wal_synced: AtomicU64,
+    /// What opening had to do about the WAL, until someone takes it.
+    recovery: Mutex<Option<WalRecovery>>,
+    /// Set once opening succeeded: until then closing changes nothing.
+    ready: AtomicBool,
 }
 
 /// A handle to an open database. Cheap to clone; the files close when the last
@@ -257,8 +267,8 @@ impl Database {
             .truncate(false)
             .open(wal_path(&path))?;
         let recovered = WalWriter::recover(&wal_file, header.db_id)?;
-        let recovered_txn = recovered.last_txn;
         let recovered_base = recovered.writer.base();
+        let plan = Plan::of(&file, &*cipher, &recovered)?;
 
         let shared = Shared {
             path,
@@ -289,29 +299,19 @@ impl Database {
             wake: Arc::new(Wake::default()),
             requested_at: AtomicU64::new(0),
             ckpt_pending: AtomicBool::new(false),
+            trim_wanted: AtomicBool::new(false),
             poisoned: AtomicBool::new(false),
             wal_syncs: AtomicU64::new(0),
+            wal_synced: AtomicU64::new(0),
+            recovery: Mutex::new(None),
+            ready: AtomicBool::new(false),
             options,
         };
 
-        let max_frame = read(&shared.state)?.max_frame;
-        let meta_page = shared.read_page(META_PAGE, max_frame)?;
-        let meta = Meta::decode(&meta_page)?;
-        if meta.page_count < 3 || meta.catalog_root == 0 || meta.catalog_root >= meta.page_count {
-            return Err(DxError::corrupt("meta page is inconsistent"));
-        }
-        // The last commit frame and the meta page it carries must agree.
-        if let Some(txn) = recovered_txn
-            && txn != meta.txn_id
-        {
-            return Err(DxError::corrupt(format!(
-                "WAL ends at transaction {txn} but the meta page says {}",
-                meta.txn_id
-            )));
-        }
-        write(&shared.state)?.meta = meta;
-
         let shared = Arc::new(shared);
+        plan.carry_out(&shared)?;
+        shared.ready.store(true, Ordering::Release);
+
         let wake = Arc::clone(&shared.wake);
         let weak = Arc::downgrade(&shared);
         let thread = std::thread::Builder::new()
@@ -340,8 +340,7 @@ impl Database {
 
     /// Starts a snapshot read transaction. Never blocks on the writer.
     pub fn begin_read(&self) -> Result<ReadTxn> {
-        let (meta, max_frame) = self.shared.enter_reader()?;
-        Ok(ReadTxn::new(Arc::clone(&self.shared), meta, max_frame))
+        self.shared.reader()
     }
 
     /// Starts the write transaction, waiting until the current writer finishes.
@@ -378,14 +377,24 @@ impl Database {
     }
 
     /// Copies committed WAL frames into the main file and starts a new WAL
-    /// generation. Frames still needed by active readers stay in the WAL: with
-    /// `wait == false` the reset is then skipped (returning `false`); with
-    /// `wait == true` new readers are held back until the current ones finish.
-    /// After a reset the WAL file is cut to its header; automatic checkpoints on
-    /// the engine's checkpoint thread keep its size, since the next commits
-    /// would only have to grow it again.
+    /// generation, whose file is cut to its header; automatic checkpoints on the
+    /// engine's checkpoint thread keep its size, since the next commits would only
+    /// have to grow it again.
+    ///
+    /// Readers may still need frames, and a writer may be at work: with `wait` this
+    /// waits for them (new readers are held back meanwhile). Without it returns
+    /// `false` and the checkpoint thread does the same once they are done.
     pub fn checkpoint(&self, wait: bool) -> Result<bool> {
-        self.shared.acquire_writer()?;
+        if wait {
+            self.shared.acquire_writer()?;
+        } else {
+            // First: whoever is in the way now wakes the thread when done.
+            self.shared.trim_wanted.store(true, Ordering::Release);
+            if self.shared.ckpt.try_lock().is_err() || !self.shared.try_acquire_writer()? {
+                self.shared.wake.request();
+                return Ok(false);
+            }
+        }
         let r = self.shared.checkpoint(wait);
         self.shared.release_writer();
         r
@@ -416,6 +425,12 @@ impl Database {
         self.shared.wal_syncs.load(Ordering::Relaxed)
     }
 
+    /// What opening had to do about a WAL that was not intact, if anything. Only the
+    /// first call gets it, so that it is reported once.
+    pub fn take_wal_recovery(&self) -> Result<Option<WalRecovery>> {
+        Ok(lock(&self.shared.recovery)?.take())
+    }
+
     /// Drops every cached page (OS memory warning).
     pub fn release_memory(&self) -> Result<()> {
         lock(&self.shared.cache)?.clear();
@@ -433,6 +448,166 @@ impl Database {
             txn_id: st.meta.txn_id,
         })
     }
+}
+
+/// Opening found commits behind damage in the WAL (or a WAL that had lost its end)
+/// and dealt with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalRecovery {
+    /// At least this many of the newest commits are gone; 0 when nothing is.
+    pub lost_commits: u64,
+    /// The copy of the files from before, when commits are gone.
+    pub original: Option<PathBuf>,
+}
+
+/// A state the files may hold.
+struct Candidate {
+    /// The WAL frames that belong to it; every other page is in the main file.
+    index: WalIndex,
+    /// Its last transaction, when the WAL holds it.
+    txn: Option<u64>,
+    /// Whether every structure has to be verified before it is used.
+    verify: bool,
+    /// Whether commits are lost with it, so the files are copied first.
+    lossy: bool,
+}
+
+/// What opening does with the files it found.
+enum Plan {
+    /// The WAL is intact up to its last commit (this is the normal case).
+    Use { txn: Option<u64> },
+    /// It is not: take the first state that holds, and leave the WAL behind.
+    Choose {
+        candidates: Vec<Candidate>,
+        /// The last frame of the WAL that matters.
+        max_frame: u64,
+        /// The last transaction known to have been committed.
+        newest: u64,
+    },
+}
+
+impl Plan {
+    fn of(file: &File, cipher: &dyn PageCipher, wal: &Recovered) -> Result<Plan> {
+        let beyond = wal.beyond.as_ref();
+        if wal.last_txn.is_none() && beyond.is_none() {
+            return Ok(Plan::Use { txn: None });
+        }
+        // The WAL is synced before a checkpoint copies from it, so the main file is
+        // never ahead of it. When it is, the WAL lost frames that were copied: with
+        // the older ones left in it, pages of two states would be mixed.
+        let main_txn = main_file_txn(file, cipher)?;
+        let ahead = main_txn.is_some_and(|m| match (wal.last_txn, beyond) {
+            (Some(last), _) => m > last,
+            (None, Some(b)) => m >= b.first_txn,
+            (None, None) => false,
+        });
+        if beyond.is_none() && !ahead {
+            return Ok(Plan::Use { txn: wal.last_txn });
+        }
+        let newest = beyond.map(|b| b.last_txn).or(wal.last_txn);
+        let mut candidates = Vec::new();
+        if let Some(b) = beyond
+            && b.missing.as_ref().is_some_and(Vec::is_empty)
+            && main_txn <= newest
+        {
+            candidates.push(Candidate {
+                index: b.index.clone(),
+                txn: newest,
+                verify: true,
+                lossy: false,
+            });
+        }
+        if ahead && main_txn >= newest {
+            // Everything was copied. Also after a power loss while a new generation
+            // began: old frames may then lie behind a half-written new one.
+            candidates.push(Candidate {
+                index: WalIndex::default(),
+                txn: None,
+                verify: true,
+                lossy: false,
+            });
+        }
+        if !ahead {
+            candidates.push(Candidate {
+                index: wal.index.clone(),
+                txn: wal.last_txn,
+                verify: false,
+                lossy: true,
+            });
+        }
+        Ok(Plan::Choose {
+            candidates,
+            max_frame: beyond.map_or(wal.max_frame, |b| b.max_frame),
+            newest: newest.unwrap_or(0),
+        })
+    }
+
+    fn carry_out(self, shared: &Arc<Shared>) -> Result<()> {
+        let (candidates, max_frame, newest) = match self {
+            Plan::Use { txn } => {
+                shared.load_meta(txn)?;
+                return shared.reader()?.check_length();
+            }
+            Plan::Choose {
+                candidates,
+                max_frame,
+                newest,
+            } => (candidates, max_frame, newest),
+        };
+        let mut original = None;
+        let mut result = Err(DxError::corrupt(
+            "the WAL lost commits that were partly copied into the main file",
+        ));
+        for c in candidates {
+            {
+                let mut st = write(&shared.state)?;
+                st.index = c.index;
+                st.max_frame = max_frame;
+            }
+            result = shared.load_meta(c.txn).and_then(|()| {
+                let r = shared.reader()?;
+                r.check_length()?;
+                if c.verify {
+                    r.check_integrity()?;
+                }
+                Ok(())
+            });
+            if let Err(DxError::Io(_)) = result {
+                return result; // says nothing about the files
+            }
+            if result.is_ok() {
+                if c.lossy {
+                    original = Some(backup::keep_damaged(&shared.path, &shared.file)?);
+                }
+                break;
+            }
+        }
+        result?;
+        // No commit may ever follow frames that were given up.
+        lock(&shared.wal)?.skip_to(max_frame);
+        shared.checkpoint(true)?;
+        let now = read(&shared.state)?.meta.txn_id;
+        *lock(&shared.recovery)? = Some(WalRecovery {
+            lost_commits: newest.saturating_sub(now),
+            original,
+        });
+        Ok(())
+    }
+}
+
+/// The last transaction in the main file, when its meta page is intact.
+fn main_file_txn(file: &File, cipher: &dyn PageCipher) -> Result<Option<u64>> {
+    let mut page = new_page();
+    match pio::read_exact_at(file, &mut page[..], META_PAGE as u64 * PAGE_SIZE as u64) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(cipher
+        .open(META_PAGE, &mut page)
+        .and_then(|()| Meta::decode(&page))
+        .ok()
+        .map(|m| m.txn_id))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -508,7 +683,61 @@ pub(crate) fn sync_dir(path: &Path) {
     let _ = path;
 }
 
+impl ReadTxn {
+    /// Fails when pages are neither in the file nor in the WAL. Free pages may be:
+    /// one that was freed by the transaction that added it was never written.
+    fn check_length(&self) -> Result<()> {
+        let count = self.meta().page_count;
+        let have = self.shared().file.metadata()?.len() / PAGE_SIZE as u64;
+        if have >= u64::from(count) {
+            return Ok(());
+        }
+        let missing: Vec<PageId> = {
+            let st = read(&self.shared().state)?;
+            (have as PageId..count)
+                .filter(|&id| st.index.lookup(id, self.max_frame()).is_none())
+                .collect()
+        };
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let free = backup::free_pages(self)?;
+        match missing.iter().find(|id| !free.contains(id)) {
+            Some(id) => Err(DxError::corrupt(format!(
+                "the file ends after {have} of {count} pages, page {id} is missing"
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Shared {
+    /// Takes the meta page of the current state, whose last transaction is `txn`
+    /// when the WAL holds it.
+    fn load_meta(&self, txn: Option<u64>) -> Result<()> {
+        let max_frame = read(&self.state)?.max_frame;
+        let meta = Meta::decode(&*self.read_page(META_PAGE, max_frame)?)?;
+        if meta.page_count < 3 || meta.catalog_root == 0 || meta.catalog_root >= meta.page_count {
+            return Err(DxError::corrupt("meta page is inconsistent"));
+        }
+        // The last commit frame and the meta page it carries must agree.
+        if let Some(txn) = txn
+            && txn != meta.txn_id
+        {
+            return Err(DxError::corrupt(format!(
+                "WAL ends at transaction {txn} but the meta page says {}",
+                meta.txn_id
+            )));
+        }
+        write(&self.state)?.meta = meta;
+        Ok(())
+    }
+
+    fn reader(self: &Arc<Self>) -> Result<ReadTxn> {
+        let (meta, max_frame) = self.enter_reader()?;
+        Ok(ReadTxn::new(Arc::clone(self), meta, max_frame))
+    }
+
     /// Reads the version of page `id` visible at `max_frame`, through the cache.
     pub fn read_page(&self, id: PageId, max_frame: u64) -> Result<SharedPage> {
         let (version, base) = self.locate(id, max_frame)?;
@@ -653,11 +882,14 @@ impl Shared {
     }
 
     pub(crate) fn sync_wal(&self) -> Result<()> {
+        // Committed frames are written before the state names them.
+        let written = read(&self.state)?.max_frame;
         if let Err(e) = self.wal_file.sync_data() {
             self.poisoned.store(true, Ordering::Release);
             return Err(e.into());
         }
         self.wal_syncs.fetch_add(1, Ordering::Relaxed);
+        self.wal_synced.fetch_max(written, Ordering::Relaxed);
         Ok(())
     }
 
@@ -710,7 +942,12 @@ impl Shared {
             }
             self.ckpt_pending.store(false, Ordering::Release);
         }
-        let reset = self.reset_wal(&mut ck);
+        let reset = self.reset_wal(&mut ck).and_then(|reset| {
+            if reset != Reset::Busy && self.trim_wanted.load(Ordering::Acquire) {
+                self.trim_wal()?;
+            }
+            Ok(reset)
+        });
         // Release without retrying on our own behalf (a pending retry belongs
         // to the reader that leaves last).
         self.free_writer_slot();
@@ -781,6 +1018,7 @@ impl Shared {
     /// keep its largest size. The caller owns the writer slot (or is the last
     /// owner of the engine), so no frame is appended meanwhile.
     fn trim_wal(&self) -> Result<()> {
+        self.trim_wanted.store(false, Ordering::Release);
         let _wal = lock(&self.wal)?;
         let st = read(&self.state)?;
         if st.max_frame == st.base && self.wal_file.metadata()?.len() > WAL_HEADER as u64 {
@@ -824,6 +1062,12 @@ impl Shared {
             (st.index.backfill_set(ck.backfilled, limit), st.base)
         };
         pages.sort_unstable_by_key(|&(id, _)| id);
+
+        // First the WAL: after a power loss in the middle of the copying it has to
+        // hold every commit the main file has parts of.
+        if self.wal_synced.load(Ordering::Relaxed) < limit {
+            self.sync_wal()?;
+        }
 
         // Sealed images are location independent: copy them byte for byte.
         let mut buf = vec![0u8; PAGE_SIZE];
@@ -920,6 +1164,8 @@ impl Drop for Shared {
     fn drop(&mut self) {
         // Every transaction holds an Arc<Shared>, so nobody can be reading or
         // writing here.
-        let _ = self.checkpoint(false);
+        if *self.ready.get_mut() {
+            let _ = self.checkpoint(false);
+        }
     }
 }

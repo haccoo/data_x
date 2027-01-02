@@ -132,11 +132,18 @@ void dx_close(struct DxDatabase *db);
 
 int32_t dx_stats(struct DxDatabase *db, struct DxStats *out);
 
-// Copies the WAL into the main file and cuts the WAL to its header. `out_done` is 0 when skipped because readers
-// were active (only possible with `wait == 0`).
+// Copies the WAL into the main file and cuts the WAL to its header. With `wait == 0` it never waits for
+// readers or a writer: `out_done` is then 0 and the engine does it once they are done.
 int32_t dx_checkpoint(struct DxDatabase *db,
                       uint8_t wait,
                       uint8_t *out_done);
+
+// What opening had to do about a WAL with damage in it, for the first caller only. `*out` (release with
+// `dx_free`) holds `u64 commits lost at least | path of the copy of the files from before (UTF-8, empty when
+// nothing was lost)`; `*out_len` is 0 when there is nothing to tell.
+int32_t dx_take_wal_recovery(struct DxDatabase *db,
+                             uint8_t **out,
+                             size_t *out_len);
 
 // Forces committed data to stable storage.
 int32_t dx_sync(struct DxDatabase *db);

@@ -42,7 +42,7 @@ pub use backup::{replace, set_aside};
 pub use catalog::{CollectionInfo, CollectionKind, IndexInfo, IndexKeys, ReadOps};
 pub use compact::Compaction;
 pub use crypto::EncryptionKey;
-pub use db::{Database, Durability, Options, Stats};
+pub use db::{Database, Durability, Options, Stats, WalRecovery};
 pub use error::{DxError, Result};
 pub use integrity::IntegrityReport;
 pub use page::{MAX_KEY_LEN, PAGE_SIZE};

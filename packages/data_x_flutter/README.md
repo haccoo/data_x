@@ -651,7 +651,25 @@ try {
 }
 ```
 
-The damaged file is always kept next to the new one, as `app.dx.damaged-<date>`. It takes up space, also in the device's backup, so delete it when you no longer need it:
+### When the newest changes are damaged
+
+The newest commits are in the write-ahead log (WAL) until a checkpoint copies them into the file. data_x deals with damage there by itself while opening, so `onCorruption` is not called. Usually a later copy of the same page is there and nothing is lost. Otherwise it opens the last state before the damage and keeps a copy of the files. Override `onWalRecovery` to hear about it:
+
+```dart
+@override
+void onWalRecovery(WalRecoveryReport report) {
+  if (report.lostCommits > 0) {
+    print('at least ${report.lostCommits} of the newest commits are lost'); // load them again, tell the user
+    print('copy: ${report.original}');
+  }
+}
+```
+
+The database is open by then, and you can use it inside. With `durability: .normal`, a power loss can lead here too; a crash of your app never does.
+
+### Files that were kept
+
+The damaged file is always kept next to the database, as `app.dx.damaged-<date>`. It takes up space, also in the device's backup, so delete it when you no longer need it:
 
 ```dart
 for (final file in await db.damagedFiles()) {

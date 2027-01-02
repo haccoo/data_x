@@ -280,6 +280,36 @@ void main() {
     expect(dir.listSync().where((f) => f.path.contains('damaged')), isEmpty);
   });
 
+  test('damagedFiles() are ordered by age', () async {
+    await fill();
+    const ages = ['20260101T000000', '20260101T000000-2', '20260101T000000-10', '20260101T000001'];
+    for (final age in ages.reversed) {
+      File('${file.path}.damaged-$age').writeAsStringSync('');
+    }
+    final files = await TestDatabase(dir.path).damagedFiles();
+    expect(files.map((f) => f.path.split('.damaged-').last), ages);
+  });
+
+  test('a file that lost its end is reported by open()', () async {
+    await fill();
+    final bytes = file.readAsBytesSync();
+    file.writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
+    await expectLater(TestDatabase(dir.path).open(), throwsA(isA<CorruptionException>()));
+    late RepairReport report;
+    final db = _Database(
+      dir.path,
+      decide: (db, damaged) async {
+        report = await damaged.repair();
+        return .retry;
+      },
+    );
+    await db.open();
+    expect(report.lost, greaterThan(0));
+    expect(db.users.query().countSync(), report.collections['User']!.recovered);
+    expectConsistent(db);
+    await db.close();
+  });
+
   test('.startEmpty after a repair that saved too little', () async {
     await fill();
     damage([0]);

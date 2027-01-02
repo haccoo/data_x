@@ -224,6 +224,27 @@ void main() {
     expect(box.getSync('k'), 2);
   });
 
+  test('checkpoint(wait: false) during a write happens after it', () async {
+    final wal = File('${dir.path}/t.dx-wal');
+    final box = db.box<String, int>('later');
+    final go = Completer<void>();
+    final write = db.write(() async {
+      await box.put('a', 1);
+      expect(() => db.checkpoint(wait: false), throwsStateError, reason: 'inside the transaction');
+      await go.future;
+    });
+    await pumpEventQueue();
+    expect(db.checkpoint, throwsStateError, reason: 'would wait for ever');
+    expect(db.checkpoint(wait: false), isFalse);
+    go.complete();
+    await write;
+    for (var i = 0; i < 500 && wal.lengthSync() > 48; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(wal.lengthSync(), 48);
+    expect(box.getSync('a'), 1);
+  });
+
   test('compact shrinks the file and keeps the data', () async {
     final path = '${dir.path}/t.dx';
     final box = db.box<int, Uint8List>('blobs');

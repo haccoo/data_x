@@ -211,8 +211,9 @@ fn an_empty_wal_that_kept_its_size_is_cut_too() {
         }
         db.stats().unwrap().wal_frames == 0
     });
-    assert!(db.checkpoint(false).unwrap());
-    assert_eq!(wal_len(&db), WAL_HEADER);
+    // The thread may still be at work, and then does this as well.
+    db.checkpoint(false).unwrap();
+    wait_until("the WAL is cut", || wal_len(&db) == WAL_HEADER);
 }
 
 #[test]
@@ -342,4 +343,51 @@ fn the_last_reader_to_leave_lets_the_wal_reset() {
     assert!(db.stats().unwrap().wal_frames > 16);
     drop(reader); // no further commit: the reader's exit must trigger the reset
     wait_until("the WAL reset", || db.stats().unwrap().wal_frames == 0);
+}
+
+#[test]
+fn a_checkpoint_that_cannot_run_now_runs_later() {
+    let dir = TempDir::new("ckpt-later");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);
+    create(&db);
+    for round in 1..=3 {
+        write_round(&db, round);
+        // In the way: a writer, a reader, both.
+        let w = (round != 2).then(|| db.begin_write().unwrap());
+        let r = (round != 1).then(|| db.begin_read().unwrap());
+        let start = Instant::now();
+        assert!(!db.checkpoint(false).unwrap());
+        assert!(start.elapsed() < Duration::from_secs(2), "it must not wait");
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(wal_len(&db) > WAL_HEADER);
+        if let Some(mut w) = w {
+            w.put("c", &id(0), &value(round), &[]).unwrap();
+            w.commit().unwrap();
+        }
+        if r.is_some() {
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(wal_len(&db) > WAL_HEADER, "the reader needs it");
+        }
+        drop(r);
+        wait_until("the WAL is cut", || wal_len(&db) == WAL_HEADER);
+    }
+    // Only once: an automatic checkpoint keeps the size again.
+    write_round(&db, 4);
+    assert!(wal_len(&db) > WAL_HEADER);
+    assert_eq!(round_of(&db.begin_read().unwrap()), 4);
+}
+
+#[test]
+fn the_wal_is_synced_before_it_is_copied() {
+    let dir = TempDir::new("ckpt-sync");
+    let db = open_with(&dir.db(), |o| o.checkpoint_frames = u64::MAX);
+    create(&db);
+    write_round(&db, 1);
+    let reader = db.begin_read().unwrap();
+    let before = db.wal_syncs();
+    assert!(!db.checkpoint(false).unwrap()); // copies, but cannot reset
+    assert_eq!(db.wal_syncs(), before + 1);
+    assert!(!db.checkpoint(false).unwrap());
+    assert_eq!(db.wal_syncs(), before + 1, "nothing new to copy");
+    drop(reader);
 }

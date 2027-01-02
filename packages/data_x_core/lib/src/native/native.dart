@@ -42,6 +42,9 @@ final class DataXStats(
       'cachedPages: $cachedPages, txnId: $txnId)';
 }
 
+/// See `WalRecoveryReport`.
+typedef WalRecovery = ({int lostCommits, String? original});
+
 /// Result of [DataX.compact]: the file's size in 16 KiB pages before and after.
 final class CompactionReport(final int pagesBefore, final int pagesAfter) {
   /// Bytes the file shrank by.
@@ -266,6 +269,20 @@ final class NativeDatabase._(final Pointer<dx.DxDatabase> _handle) implements Fi
       p = end;
     }
     return (collections: collections, missing: bytes[0] != 0);
+  });
+
+  /// What opening had to do about a WAL with damage in it; only the first call (of
+  /// all handles) gets it.
+  WalRecovery? takeWalRecovery() => using((arena) {
+    final out = arena<Pointer<Uint8>>(), len = arena<Size>();
+    check(dx.dx_take_wal_recovery(_db, out, len));
+    if (len.value == 0) return null;
+    final bytes = Uint8List.fromList(out.value.asTypedList(len.value));
+    dx.dx_free(out.value, len.value);
+    return (
+      lostCommits: ByteData.sublistView(bytes).getUint64(0, Endian.little),
+      original: bytes.length == 8 ? null : utf8.decode(Uint8List.sublistView(bytes, 8), allowMalformed: true),
+    );
   });
 
   /// Address of another handle to this engine, for [backupAndClose] on another

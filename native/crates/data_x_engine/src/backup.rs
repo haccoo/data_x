@@ -81,7 +81,7 @@ fn write_copy(r: &ReadTxn, tmp: &Path) -> Result<()> {
 }
 
 /// The free pages whose content does not matter (the trunks that list them do).
-fn free_pages(r: &ReadTxn) -> Result<HashSet<PageId>> {
+pub(crate) fn free_pages(r: &ReadTxn) -> Result<HashSet<PageId>> {
     let mut free = HashSet::new();
     let mut trunks = HashSet::new();
     let mut trunk = r.meta().freelist_head;
@@ -157,6 +157,51 @@ pub fn set_aside(path: impl AsRef<Path>, target: impl AsRef<Path>) -> Result<()>
         fs::rename(wal_path(path), wal_path(target))?;
     }
     sync_dir(path);
+    Ok(())
+}
+
+/// Copies the open database `path`, whose file is `file`, and its WAL as they are to
+/// a free name `<path>.damaged-<UTC date>`, the names data_x_core uses too. Returns
+/// that name.
+pub(crate) fn keep_damaged(path: &Path, file: &File) -> Result<PathBuf> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".damaged-{}", crate::util::utc_stamp()));
+    let mut keep = PathBuf::from(&name);
+    let mut n = 1;
+    while must_not_exist(&keep).is_err() {
+        n += 1;
+        let mut next = name.clone();
+        next.push(format!("-{n}"));
+        keep = PathBuf::from(next);
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".dx-tmp");
+    let tmp = PathBuf::from(tmp);
+    // Through the open handle: on Windows its lock keeps every other one out.
+    let done = copy_open(file, &tmp)
+        .and_then(|()| copy(&wal_path(path), &wal_path(&keep)))
+        .and_then(|()| Ok(fs::rename(&tmp, &keep)?));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(wal_path(&keep));
+    }
+    done?;
+    sync_dir(path);
+    Ok(keep)
+}
+
+fn copy_open(file: &File, to: &Path) -> Result<()> {
+    let out = File::create(to)?;
+    let len = file.metadata()?.len();
+    let mut buf = vec![0u8; CHUNK * PAGE_SIZE];
+    let mut offset = 0;
+    while offset < len {
+        let n = usize::try_from(len - offset).map_or(buf.len(), |left| left.min(buf.len()));
+        pio::read_exact_at(file, &mut buf[..n], offset)?;
+        pio::write_all_at(&out, &buf[..n], offset)?;
+        offset += n as u64;
+    }
+    out.sync_all()?;
     Ok(())
 }
 

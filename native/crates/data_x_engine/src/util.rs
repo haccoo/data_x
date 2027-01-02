@@ -14,6 +14,29 @@ pub fn random_u64() -> u64 {
     h.finish()
 }
 
+/// The time as `20270131T235959` (UTC), for names of files.
+pub fn utc_stamp() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    stamp(secs)
+}
+
+fn stamp(secs: u64) -> String {
+    // Days to a date: years start in March, so the leap day comes last.
+    let days = secs / 86_400 + 719_468;
+    let era = days / 146_097;
+    let doe = days % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    let (h, m, s) = (secs / 3_600 % 24, secs / 60 % 60, secs % 60);
+    format!("{year:04}{month:02}{day:02}T{h:02}{m:02}{s:02}")
+}
+
 /// Hash map keyed by page ids (or page id + version).
 pub type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
@@ -50,5 +73,24 @@ impl Hasher for IdHasher {
     #[inline]
     fn finish(&self) -> u64 {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stamp;
+
+    #[test]
+    fn stamps() {
+        for (secs, expected) in [
+            (0, "19700101T000000"),
+            (951_782_399, "20000228T235959"),
+            (951_782_400, "20000229T000000"),
+            (1_798_761_599, "20261231T235959"),
+            (1_798_761_600, "20270101T000000"),
+            (4_107_542_400, "21000301T000000"),
+        ] {
+            assert_eq!(stamp(secs), expected);
+        }
     }
 }

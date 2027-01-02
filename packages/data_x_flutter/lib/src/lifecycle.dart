@@ -52,7 +52,8 @@ final class DataXLifecycle with WidgetsBindingObserver {
           continue;
         }
         try {
-          // Non-blocking: skipped when readers pin the WAL or a write is running.
+          // Never waits: while a write or a reader of another isolate is active,
+          // the engine does it as soon as that is done.
           db.checkpoint(wait: false);
         } on Object catch (_) {
           // Best effort; the automatic checkpoint catches up later.

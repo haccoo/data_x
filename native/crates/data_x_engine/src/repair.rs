@@ -197,6 +197,8 @@ struct Damaged {
     /// Holds the lock that keeps the database closed meanwhile.
     file: File,
     wal: Option<(File, Recovered)>,
+    /// Pages whose newest version was in a damaged WAL frame.
+    lost: Vec<PageId>,
     cipher: Box<dyn PageCipher>,
     meta: Meta,
     /// The copy of the catalog in the meta page.
@@ -240,10 +242,21 @@ impl Damaged {
             (Some(f), Some(id)) => WalWriter::read(&f, id)?.map(|r| (f, r)),
             _ => None,
         };
+        // Commits behind a damaged frame count too: its page is then a damaged one.
+        let mut lost = Vec::new();
+        let wal = wal.map(|(f, mut r)| {
+            if let Some(b) = r.beyond.take()
+                && let Some(missing) = b.missing
+            {
+                (r.index, r.max_frame, lost) = (b.index, b.max_frame, missing);
+            }
+            (f, r)
+        });
 
         let mut old = Self {
             file,
             wal,
+            lost,
             cipher,
             meta: Meta {
                 page_count: u32::try_from(len / PAGE_SIZE as u64).unwrap_or(u32::MAX),
@@ -484,6 +497,11 @@ fn is_node(p: &[u8]) -> bool {
 
 impl PageReader for Damaged {
     fn page(&self, id: PageId) -> Result<PageRef<'_>> {
+        if self.lost.contains(&id) {
+            return Err(DxError::corrupt(format!(
+                "the newest version of page {id} is damaged in the WAL"
+            )));
+        }
         let mut buf = new_page();
         let frame = self
             .wal

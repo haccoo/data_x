@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:data_x_flutter/data_x_flutter.dart';
@@ -24,6 +25,25 @@ void main() {
     binding.handleMemoryPressure();
     expect(wal.lengthSync(), lessThan(100), reason: 'device backups count it');
     expect(box.getSync('a'), 99);
+
+    // A write that is still running: the checkpoint follows it.
+    final go = Completer<void>();
+    final write = db.write(() async {
+      await box.put('a', 100);
+      await go.future;
+    });
+    await pumpEventQueue();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    go.complete();
+    await write;
+    for (var i = 0; i < 500 && wal.lengthSync() > 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(wal.lengthSync(), lessThan(100), reason: 'not skipped for good');
+    expect(box.getSync('a'), 100);
 
     DataXLifecycle.detach(db);
     await db.close();

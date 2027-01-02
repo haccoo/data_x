@@ -408,8 +408,8 @@ pub unsafe extern "C" fn dx_stats(db: *mut DxDatabase, out: *mut DxStats) -> i32
     })
 }
 
-/// Copies the WAL into the main file and cuts the WAL to its header. `out_done` is 0 when skipped because readers
-/// were active (only possible with `wait == 0`).
+/// Copies the WAL into the main file and cuts the WAL to its header. With `wait == 0` it never waits for
+/// readers or a writer: `out_done` is then 0 and the engine does it once they are done.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dx_checkpoint(db: *mut DxDatabase, wait: u8, out_done: *mut u8) -> i32 {
     guard(|| {
@@ -418,6 +418,35 @@ pub unsafe extern "C" fn dx_checkpoint(db: *mut DxDatabase, wait: u8, out_done: 
         let done = db.handle.db.checkpoint(wait != 0)?;
         if !out_done.is_null() {
             write_val(out_done, u8::from(done))?;
+        }
+        Ok(DX_OK)
+    })
+}
+
+/// What opening had to do about a WAL with damage in it, for the first caller only. `*out` (release with
+/// `dx_free`) holds `u64 commits lost at least | path of the copy of the files from before (UTF-8, empty when
+/// nothing was lost)`; `*out_len` is 0 when there is nothing to tell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dx_take_wal_recovery(
+    db: *mut DxDatabase,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guard(|| {
+        if out.is_null() || out_len.is_null() {
+            return Err(FfiError::new(DX_ERR_NULL, "null output pointer"));
+        }
+        // SAFETY: live handle from dx_open.
+        let db = unsafe { handle(db) }?;
+        write_val(out, std::ptr::null_mut())?;
+        write_val(out_len, 0)?;
+        if let Some(r) = db.handle.db.take_wal_recovery()? {
+            let mut b = r.lost_commits.to_le_bytes().to_vec();
+            if let Some(path) = &r.original {
+                b.extend_from_slice(path.to_string_lossy().as_bytes());
+            }
+            write_val(out_len, b.len())?;
+            write_val(out, Box::into_raw(b.into_boxed_slice()).cast::<u8>())?;
         }
         Ok(DX_OK)
     })

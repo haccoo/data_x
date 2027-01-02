@@ -137,12 +137,15 @@ abstract final class DataXFlutter {
     return EncryptionKey.raw(key);
   }
 
-  /// Deletes the files of a closed database and its stored key.
+  /// Deletes the stored key of a closed database and its files.
   ///
-  /// Without [directory] both default directories are searched.
+  /// The key goes first: when the secure storage cannot be used right now, this
+  /// throws a [KeyUnavailableException] and nothing is deleted. Without [directory]
+  /// both default directories are searched.
   static Future<void> delete(String name, {String? keyAlias, String? directory}) async {
+    final alias = keyAlias ?? 'data_x/$name';
+    await _available(alias, () => _host.deleteKey(alias));
     await deleteDatabaseFiles(name, directory: directory);
-    await _host.deleteKey(keyAlias ?? 'data_x/$name');
   }
 
   static Future<String> _defaultDirectory({required bool exclude}) async {

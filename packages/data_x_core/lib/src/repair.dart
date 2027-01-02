@@ -68,6 +68,20 @@ final class RepairReport({
       'versionLost: $versionLost, collections: $collections, original: $original)';
 }
 
+/// What [DataXContext.onWalRecovery] is told.
+final class WalRecoveryReport({
+  /// How many of the newest commits are gone, at least (one `write()`, or one write
+  /// outside of it, is one commit). 0 when everything could be recovered.
+  required final int lostCommits,
+
+  /// The copy of the damaged file, with its WAL next to it (`$original-wal`); null
+  /// when nothing was lost.
+  required final String? original,
+}) {
+  @override
+  String toString() => 'WalRecoveryReport(lostCommits: $lostCommits, original: $original)';
+}
+
 /// Prefix of what follows the file name of a damaged database that was kept.
 const damagedSuffix = '.damaged-';
 
@@ -98,7 +112,15 @@ Future<List<File>> damagedFilesOf(String path) async {
     final name = f.uri.pathSegments.last;
     return f is File && name.startsWith(prefix) && !name.endsWith('-wal');
   }).toList();
-  return files.cast<File>()..sort((a, b) => a.path.compareTo(b.path));
+  (String, int) age(File f) {
+    final [date, ...rest] = f.uri.pathSegments.last.substring(prefix.length).split('-');
+    return (date, int.tryParse(rest.join('-')) ?? 1);
+  }
+
+  return files.cast<File>()..sort((a, b) {
+    final ((dateA, nA), (dateB, nB)) = (age(a), age(b));
+    return dateA != dateB ? dateA.compareTo(dateB) : nA.compareTo(nB);
+  });
 }
 
 /// Deletes what [damagedFilesOf] finds, with the WAL files.
@@ -136,7 +158,7 @@ Future<RepairReport> repairFile(String path, EncryptionKey? key) => Isolate.run(
 /// First half of a restore, while the database at [path] may still be open:
 /// copies [backup] next to it and checks every page and the version. Throws, and
 /// leaves nothing behind, when it could not be used.
-Future<void> prepareRestore(String path, String backup, EncryptionKey? key, int version) => Isolate.run(() {
+Future<void> prepareRestore(String path, String backup, EncryptionKey? key, int version) => Isolate.run(() async {
   if (FileSystemEntity.identicalSync(path, backup)) {
     throw ArgumentError.value(backup, 'path', 'is the database itself');
   }
@@ -150,6 +172,7 @@ Future<void> prepareRestore(String path, String backup, EncryptionKey? key, int 
     verifyDatabaseFile(copy, key, version);
   } catch (_) {
     _deleteDatabase(copy);
+    await deleteDamagedFilesOf(copy);
     rethrow;
   }
 });

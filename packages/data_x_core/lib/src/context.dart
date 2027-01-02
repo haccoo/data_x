@@ -110,6 +110,48 @@ abstract class DataXContext({
   /// synchronously, so it cannot repair or restore.
   FutureOr<CorruptionAction> onCorruption(DamagedDatabase damaged) => .fail;
 
+  /// Called once the database is open, when its write-ahead log (WAL) was damaged
+  /// and had to be recovered. There is nothing to decide, unlike in [onCorruption]:
+  /// this is the place to tell the user, load data again or send the files.
+  ///
+  /// ```dart
+  /// @override
+  /// void onWalRecovery(WalRecoveryReport report) {
+  ///   if (report.lostCommits > 0) print('the last changes are gone, copy: ${report.original}');
+  /// }
+  /// ```
+  ///
+  /// The newest commits are in the WAL until a checkpoint copies them. Usually all
+  /// of them are recovered; otherwise the database is as it was before the damage,
+  /// and a copy of the files is kept (see [damagedFiles]). With
+  /// `durability: .normal` a power loss can lead here too. A crash of the app never
+  /// does.
+  ///
+  /// Called once per recovery. [open] does not wait for it, and an error in it does
+  /// not fail the open. Unless overridden, it prints a warning in debug mode.
+  void onWalRecovery(WalRecoveryReport report) {
+    assert(() {
+      // ignore: avoid_print
+      print(
+        'data_x: the write-ahead log of $name was damaged. '
+        '${report.lostCommits == 0 ? 'Everything was recovered.' : 'At least ${report.lostCommits} of the newest '
+                  'commits are lost; the files from before are kept as ${report.original}.'} '
+        'Override onWalRecovery to handle this.',
+      );
+      return true;
+    }());
+  }
+
+  void _tellWalRecovery() {
+    final recovery = takeWalRecovery(dataX.path);
+    if (recovery == null) return;
+    try {
+      onWalRecovery(WalRecoveryReport(lostCommits: recovery.lostCommits, original: recovery.original));
+    } catch (e, s) {
+      Zone.current.handleUncaughtError(e, s);
+    }
+  }
+
   bool get isOpen => _db?.isClosed == false;
 
   /// The underlying database (stats, checkpoints, integrity checks, changes).
@@ -205,6 +247,7 @@ abstract class DataXContext({
       _db = null;
       rethrow;
     }
+    _tellWalRecovery();
   }
 
   void _checkDirectory(String? directory) {
@@ -262,6 +305,7 @@ abstract class DataXContext({
       _db = null;
       rethrow;
     }
+    _tellWalRecovery();
   }
 
   /// Opens the engine. `data_x_flutter` overrides this to pick app directories,
