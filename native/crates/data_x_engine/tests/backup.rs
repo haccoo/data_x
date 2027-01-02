@@ -47,7 +47,15 @@ fn a_backup_is_one_snapshot_while_writes_go_on() {
     let db = open_with(&dir.db(), |o| o.checkpoint_frames = 200);
     put(&db, 1, 2000, 0);
     let stop = AtomicBool::new(false);
+    /// Stops the writer also when an assertion below fails: the scope waits for it.
+    struct Stop<'a>(&'a AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
     std::thread::scope(|s| {
+        let _stop = Stop(&stop);
         // Every commit sets all records to one value.
         s.spawn(|| {
             let mut b = 1u8;
@@ -71,7 +79,6 @@ fn a_backup_is_one_snapshot_while_writes_go_on() {
                 assert!(v == first, "record {k} is from another commit");
             }
         }
-        stop.store(true, Ordering::Relaxed);
     });
 }
 

@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
+use std::fs::{File, TryLockError};
 use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::error::{DxError, Result};
 
 /// Non-cryptographic randomness (WAL salts). `RandomState` is seeded from the OS.
 pub fn random_u64() -> u64 {
@@ -73,6 +76,27 @@ impl Hasher for IdHasher {
     #[inline]
     fn finish(&self) -> u64 {
         self.0
+    }
+}
+
+/// How long a lock may be in the way before the file counts as open elsewhere.
+const LOCK_PATIENCE: Duration = Duration::from_millis(100);
+
+/// Takes the lock that keeps other processes out of a database file. A process that
+/// is just being started holds copies of this one's open files for a moment, and
+/// with them the lock of a database that was closed meanwhile: so this tries again
+/// for a while before it says [`DxError::Locked`].
+pub(crate) fn lock_file(file: &File) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) if start.elapsed() < LOCK_PATIENCE => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(TryLockError::WouldBlock) => return Err(DxError::Locked),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
     }
 }
 

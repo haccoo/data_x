@@ -666,3 +666,31 @@ fn append_shortcut_matches_a_model() {
         }
     }
 }
+
+/// A process that is being started holds the files of this one for a moment, and
+/// with them the lock of a database that has just been closed.
+#[cfg(unix)]
+#[test]
+fn starting_processes_does_not_lock_a_closed_database() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = TempDir::new("lock-fork");
+    drop(open(&dir.db()));
+    let stop = AtomicBool::new(false);
+    let failed = std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = std::process::Command::new("true").status();
+                }
+            });
+        }
+        let start = std::time::Instant::now();
+        let mut failed = None;
+        while failed.is_none() && start.elapsed().as_millis() < 1000 {
+            failed = Database::open(dir.db(), Options::default()).err();
+        }
+        stop.store(true, Ordering::Relaxed);
+        failed
+    });
+    assert!(failed.is_none(), "{failed:?}");
+}

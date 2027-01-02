@@ -14,6 +14,7 @@ All notable changes to data_x. The Dart packages and the Rust engine share one v
 - A power loss during a checkpoint could mix pages of different commits when the newest ones had not reached the disk yet. The write-ahead log is now synced first.
 - `open()` notices a file that lost its end and reports it as damaged, so `onCorruption` is called. Before, only reading the missing records failed.
 - An open that fails leaves the files exactly as they were.
+- Opening a database right after closing it no longer fails as locked when the app starts another process at that moment.
 
 ### Dart
 

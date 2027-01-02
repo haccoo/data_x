@@ -1,7 +1,7 @@
 //! Database handle: file ownership, page reads through WAL + cache, checkpoints.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{
@@ -22,6 +22,7 @@ use crate::node;
 use crate::page::{CATALOG_ROOT_INITIAL, META_PAGE, PAGE_SIZE, PageId, kind, new_page};
 use crate::pio;
 use crate::txn::{PageReader, ReadTxn, WriteTxn};
+use crate::util::lock_file;
 use crate::wal::{FRAME_SIZE, Recovered, WAL_HEADER, WalIndex, WalWriter};
 
 /// When the WAL fsyncs.
@@ -245,11 +246,7 @@ impl Database {
         }
 
         let file = OpenOptions::new().read(true).write(true).open(&path)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(DxError::Locked),
-            Err(TryLockError::Error(e)) => return Err(e.into()),
-        }
+        lock_file(&file)?;
 
         let mut hp = new_page();
         pio::read_exact_at(&file, &mut hp[..], 0).map_err(|e| match e.kind() {

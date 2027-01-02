@@ -4,7 +4,7 @@
 //! of its own, so a WAL left behind by another file can never be replayed over it.
 
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use crate::crypto::{self, EncryptionKey};
@@ -14,6 +14,7 @@ use crate::header::FileHeader;
 use crate::page::{META_PAGE, PAGE_SIZE, PageId, get_u32, kind, new_page};
 use crate::pio;
 use crate::txn::{PageReader, ReadTxn};
+use crate::util::lock_file;
 
 /// Pages written per I/O call.
 const CHUNK: usize = 64;
@@ -232,11 +233,8 @@ pub(crate) fn lock_closed(path: &Path) -> Result<Option<File>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Err(DxError::Locked),
-        Err(TryLockError::Error(e)) => Err(e.into()),
-    }
+    lock_file(&file)?;
+    Ok(Some(file))
 }
 
 /// Runs `rename` while the lock is held; Windows renames only closed files.
