@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:data_x_flutter/data_x_flutter.dart';
 import 'package:data_x_flutter/src/messages.g.dart';
+import 'package:data_x_flutter/src/open.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,13 +68,13 @@ void main() {
   setUp(() {
     root = Directory.systemTemp.createTempSync('dx_open');
     host = FakeHost(root);
-    DataXFlutter.hostApi = host;
+    AppStorage.hostApi = host;
   });
 
   tearDown(() => root.deleteSync(recursive: true));
 
   test('plain databases go to the backed-up directory', () async {
-    final db = await DataXFlutter.open('plain', manageLifecycle: false);
+    final db = await AppStorage.open('plain', manageLifecycle: false);
     await db.box<String, int>('b').put('a', 1);
     await db.close();
     expect(File('${root.path}/support/plain.dx').existsSync(), isTrue);
@@ -84,7 +85,7 @@ void main() {
     for (final platform in TargetPlatform.values) {
       debugDefaultTargetPlatformOverride = platform;
       try {
-        final db = await DataXFlutter.open('p_${platform.name}', manageLifecycle: false);
+        final db = await AppStorage.open('p_${platform.name}', manageLifecycle: false);
         await db.close();
       } finally {
         debugDefaultTargetPlatformOverride = null;
@@ -97,9 +98,10 @@ void main() {
 
   test('encrypted databases get a stored key and the no-backup directory', () async {
     // Two concurrent first opens must agree on one key.
-    final first = DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false);
-    final keyRead = DataXFlutter.open('other', encryption: .managed, keyAlias: 'data_x/secret', manageLifecycle: false);
-    final dbs = await Future.wait([first, keyRead]);
+    final dbs = await Future.wait([
+      AppStorage.open('secret', encryption: .managed, manageLifecycle: false),
+      AppStorage.open('secret', encryption: .managed, manageLifecycle: false, directory: '${root.path}/other'),
+    ]);
     expect(host.writes, 1);
     expect(host.keys['data_x/secret'], hasLength(32));
     await dbs[0].box<String, String>('b').put('k', 'v');
@@ -109,16 +111,16 @@ void main() {
     expect(File('${root.path}/nobackup/secret.dx').existsSync(), isTrue);
 
     // Reopening reads the same key; a wrong key is rejected.
-    final again = await DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false);
+    final again = await AppStorage.open('secret', encryption: .managed, manageLifecycle: false);
     expect(again.box<String, String>('b').getSync('k'), 'v');
     await again.close();
     host.keys['data_x/secret'] = Uint8List(32);
     await expectLater(
-      DataXFlutter.open('secret', encryption: .managed, manageLifecycle: false),
+      AppStorage.open('secret', encryption: .managed, manageLifecycle: false),
       throwsA(isA<WrongKeyException>()),
     );
 
-    await DataXFlutter.delete('secret');
+    await AppStorage.delete('secret');
     expect(File('${root.path}/nobackup/secret.dx').existsSync(), isFalse);
     expect(host.keys.containsKey('data_x/secret'), isFalse);
   });
@@ -197,9 +199,9 @@ void main() {
   });
 
   test('without any platform side the error is the one of the channel', () async {
-    DataXFlutter.hostApi = DataXHostApi();
+    AppStorage.hostApi = DataXHostApi();
     await expectLater(
-      DataXFlutter.open('none', encryption: .managed, directory: root.path),
+      AppStorage.open('none', encryption: .managed, directory: root.path),
       throwsA(isA<PlatformException>()),
     );
   });
@@ -244,7 +246,7 @@ void main() {
     final dir = '${root.path}/custom';
     debugDefaultTargetPlatformOverride = .macOS;
     try {
-      final db = await DataXFlutter.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
+      final db = await AppStorage.open('c', directory: dir, excludeFromBackup: true, manageLifecycle: false);
       await db.close();
     } finally {
       debugDefaultTargetPlatformOverride = null;
@@ -282,7 +284,7 @@ void main() {
   });
 
   test('with a directory, opening and deleting a plain database need no platform code', () async {
-    DataXFlutter.hostApi = DataXHostApi(); // the real channel: every call fails in a unit test
+    AppStorage.hostApi = DataXHostApi(); // the real channel: every call fails in a unit test
     final db = _AppDatabase('no_platform', directory: root.path);
     await db.open();
     await db.settings.put('k', 'v');

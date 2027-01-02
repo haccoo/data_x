@@ -29,9 +29,9 @@ void main() {
   test('opens at the same time share one connection, and close() really closes it', () async {
     final first = db.open(), second = db.open();
     await first;
-    final opened = db.dataX;
+    final opened = $dxOf(db);
     await second;
-    expect(identical(db.dataX, opened), isTrue);
+    expect(identical($dxOf(db), opened), isTrue);
     db.settings.putSync('k', 'old');
     await db.close();
     expect(opened.isClosed, isTrue);
@@ -49,14 +49,33 @@ void main() {
 
   test('opening an open database does nothing', () async {
     await db.open();
-    final opened = db.dataX;
+    final opened = $dxOf(db);
     await db.open();
     await db.open(directory: dir.path);
     db.openSync();
-    expect(identical(db.dataX, opened), isTrue);
+    expect(identical($dxOf(db), opened), isTrue);
     await expectLater(db.open(directory: '${dir.path}/other'), throwsStateError);
     expect(() => db.openSync(directory: '${dir.path}/other'), throwsStateError);
-    expect(identical(db.dataX, opened), isTrue);
+    expect(identical($dxOf(db), opened), isTrue);
+  });
+
+  test('maintenance stays valid when the database is opened again', () async {
+    final maintenance = db.maintenance;
+    expect(maintenance.stats, throwsStateError, reason: 'not open yet');
+    await db.open();
+    await db.settings.putAll({for (var i = 0; i < 2000; i++) 'k$i': 'x' * 500});
+    await db.settings.deleteAll();
+    expect(maintenance.path, db.pathIn(dir.path));
+    expect(maintenance.stats().walFrames, greaterThan(0));
+    expect(maintenance.checkpoint(), isTrue);
+    expect(maintenance.stats().walFrames, 0);
+    await db.close();
+    expect(maintenance.checkIntegrity, throwsStateError);
+    await db.open();
+    expect((await maintenance.compact()).bytesFreed, greaterThan(500000));
+    expect(maintenance.compactSync().bytesFreed, 0);
+    maintenance.releaseMemory();
+    expect(maintenance.checkIntegrity().pages, greaterThan(0));
   });
 
   test('a failed open fails for everyone who waited, and the next one tries again', () async {
@@ -87,7 +106,7 @@ void main() {
 
   test('open() after close() opens again, without waiting in between', () async {
     await db.open();
-    final before = db.dataX;
+    final before = $dxOf(db);
     db.settings.putSync('k', 1);
     final closing = db.close();
     final opening = db.open();

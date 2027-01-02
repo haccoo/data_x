@@ -681,14 +681,14 @@ await db.deleteDamagedFiles();
 ## Maintenance
 
 ```dart
-final dx = db.dataX;
-final report = await dx.compact(); // gives free pages back to the OS
+final report = await db.maintenance.compact(); // gives free pages back to the OS
 print('${report.bytesFreed} bytes freed');
 
-dx.checkpoint();                   // copy the WAL into the main file and empty it
-dx.checkIntegrity();               // walks every page and tree
-dx.stats();                        // pages, free pages, WAL frames, cache
-dx.releaseMemory();                // empty the page and object caches
+db.maintenance.checkpoint();     // copy the WAL into the main file and empty it
+db.maintenance.checkIntegrity(); // walks every page and tree
+db.maintenance.stats();          // pages, free pages, WAL frames, cache
+db.maintenance.releaseMemory();  // empty the page and object caches
+db.maintenance.path;             // where the file is
 ```
 
 With `manageLifecycle: true` (the default in Flutter), data_x checkpoints when the app goes to the background and trims its caches under memory pressure. The checkpoint also empties the WAL file, which can reach about 32 MB (more during heavy writing) while the app is in use: Android backs up no more than 25 MB per app.

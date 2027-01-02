@@ -45,7 +45,7 @@ void main() {
     File(backup).copySync('${dir.path}/copy/test.dx');
     final copy = TestDatabase('${dir.path}/copy');
     await copy.open();
-    copy.dataX.checkIntegrity();
+    copy.maintenance.checkIntegrity();
     expect(copy.settings.getSync('in'), 'transaction');
     expect(copy.users.query().countSync(), inInclusiveRange(6000, 6050));
     expect(copy.users.query().emailEqualTo('u6000@x.io').countSync(), 1);
@@ -110,7 +110,7 @@ void main() {
     await newer.close();
     File('${dir.path}/damaged.dx').writeAsBytesSync(damaged);
 
-    final opened = db.dataX;
+    final opened = $dxOf(db);
     for (final (from, error) in [
       ('damaged.dx', isA<CorruptionException>()),
       ('secret.dx', isA<KeyRequiredException>()),
@@ -119,7 +119,7 @@ void main() {
       ('app/test.dx', isArgumentError),
     ]) {
       await expectLater(db.restoreFrom('${dir.path}/$from'), throwsA(error), reason: from);
-      expect(identical(db.dataX, opened), isTrue, reason: 'not even closed');
+      expect(identical($dxOf(db), opened), isTrue, reason: 'not even closed');
       expect(db.settings.getSync('current'), isTrue);
     }
     await db.write(() async => expectLater(db.restoreFrom(backup), throwsStateError));

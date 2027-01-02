@@ -23,7 +23,7 @@ part 'table.dart';
 final class DataXChange(final String collection, final Set<Object>? keys);
 
 /// Called when the stored schema version is older than the requested one.
-typedef Migration = FutureOr<void> Function(DataX db, int fromVersion, int toVersion);
+typedef $DxUpgrade = FutureOr<void> Function($DataX db, int fromVersion, int toVersion);
 
 /// What a write changed: keys per collection (null = everything), for change
 /// notifications and the object cache.
@@ -130,11 +130,9 @@ WalRecovery? takeWalRecovery(String path) => _walRecoveries.remove(path);
 const metaBox = '__dx_meta';
 const _versionKey = 'version';
 
-/// A data_x database: Tables (typed entities with indexes and queries) and Boxes
-/// (key-value) on one storage engine.
-///
-/// Open each database file once per isolate and share the instance.
-final class DataX._(final NativeDatabase _native, final String path, final Durability durability) {
+/// The open database behind a `DataXContext`. Internal, shared with
+/// data_x_flutter: apps define a `DataXContext` and open that.
+final class $DataX._(final NativeDatabase _native, final String path, final Durability durability) {
   final StreamController<DataXChange> _changes = StreamController.broadcast();
   final Map<String, EntityTable<Object?>> _tables = {};
   final Map<String, Box<Object, Object?>> _boxes = {};
@@ -164,11 +162,11 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   /// next open runs it again. New unique indexes accept duplicates until
   /// [onUpgrade] is done, so it can remove them. It cannot call [checkpoint]
   /// or [compact].
-  static Future<DataX> open(
+  static Future<$DataX> open(
     String path, {
     List<EntitySchema<Object?>> schemas = const [],
     int version = 1,
-    Migration? onUpgrade,
+    $DxUpgrade? onUpgrade,
     Durability durability = .normal,
     EncryptionKey? key,
     bool create = true,
@@ -184,7 +182,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     );
     // Argon2id takes tens of milliseconds: derive the key off this isolate.
     final address = key != null && key.isPassphrase ? await _openOnIsolate(path, options) : _openAddress(path, options);
-    final db = DataX._(NativeDatabase.fromAddress(address), path, durability).._noteWalRecovery();
+    final db = $DataX._(NativeDatabase.fromAddress(address), path, durability).._noteWalRecovery();
     try {
       if (db._needsUpgrade(version)) {
         await db.write(() async {
@@ -218,11 +216,11 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
   );
 
   /// Synchronous [open]; [onUpgrade] must complete synchronously.
-  static DataX openSync(
+  static $DataX openSync(
     String path, {
     List<EntitySchema<Object?>> schemas = const [],
     int version = 1,
-    void Function(DataX db, int fromVersion, int toVersion)? onUpgrade,
+    void Function($DataX db, int fromVersion, int toVersion)? onUpgrade,
     Durability durability = .normal,
     EncryptionKey? key,
     bool create = true,
@@ -237,7 +235,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
       cachePages: cachePages,
       checkpointFrames: checkpointFrames,
     );
-    final db = DataX._(native, path, durability).._noteWalRecovery();
+    final db = $DataX._(native, path, durability).._noteWalRecovery();
     try {
       if (db._needsUpgrade(version)) {
         db.writeSync(() {
@@ -494,15 +492,6 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     }
   }
 
-  /// Runs [fn] in one write transaction: all Box and Table operations of this
-  /// database inside it (sync or async variants) see each other and commit
-  /// together; an exception rolls everything back. The fsync runs off this thread.
-  ///
-  /// With [durability] `.full` the result arrives once this transaction, and
-  /// every one before it, is on disk: for the few writes a power loss must not
-  /// undo in a database with `.normal` durability. It can only make a write
-  /// safer: `.normal` changes nothing in a `.full` database, and inside a
-  /// running transaction `.full` applies to that one when it commits.
   Future<R> write<R>(FutureOr<R> Function() fn, {Durability? durability}) {
     final full = durability == .full;
     if (_scope case final outer?) {
@@ -704,12 +693,8 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 
   DataXStats stats() => _native.stats();
 
-  /// Copies the WAL into the main file and empties the WAL file (the copying also
-  /// runs automatically, but keeps the size of the WAL file for the next commits).
-  /// Readers in other isolates may still need the WAL, and a write may be running:
-  /// with [wait] this waits for them, else it returns false and the engine does it
-  /// once they are done. A [write] that is still open in this isolate cannot be
-  /// waited for, so that throws a [StateError] unless [wait] is false.
+  // The documentation of these is at DataXMaintenance.
+
   bool checkpoint({bool wait = true}) {
     if (_scope != null || (wait && _active != null)) {
       throw StateError('data_x: checkpoint inside a write transaction');
@@ -718,11 +703,6 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     return _native.checkpoint(wait: wait);
   }
 
-  /// Shrinks the file to the pages in use (deleted data leaves free pages that
-  /// are reused but never returned to the file system). Waits for this
-  /// database's pending writes and queues later ones behind it; at the end it
-  /// waits until readers of other isolates finish their current snapshot. The
-  /// work runs on a helper isolate.
   Future<CompactionReport> compact() {
     _noTransaction('compact');
     final previous = _writeQueue;
@@ -737,24 +717,16 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
         .whenComplete(done.complete);
   }
 
-  // Static: the closure sent to the isolate must not capture this DataX.
+  // Static: the closure sent to the isolate must not capture this $DataX.
   static Future<CompactionReport> _compactOnIsolate(int address) =>
       Isolate.run(() => NativeDatabase.compactAt(address));
 
-  /// [compact] on the calling thread (blocks it until done).
   CompactionReport compactSync() {
     _noTransaction('compact');
     _dropCachedRead();
     return _native.compact();
   }
 
-  /// Writes a copy of the database to the file [path], replacing one there: the
-  /// state at this moment, with every write called before. Reads and writes go on
-  /// meanwhile; the work runs on a helper isolate.
-  ///
-  /// The backup is an ordinary data_x database, encrypted with the same key.
-  /// Every page is checked on the way, so a damaged database throws a
-  /// [CorruptionException] and an existing backup stays as it was.
   Future<void> backupTo(String path) async {
     if (_scope != null) throw StateError('data_x: backupTo inside a write transaction');
     final backup = _writeQueue.then((_) => _backupOnIsolate(_native.cloneAddress(), path));
@@ -773,10 +745,8 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
     if (_scope != null || _active != null) throw StateError('data_x: $what inside a write transaction');
   }
 
-  /// Verifies every page (expensive).
   IntegrityReport checkIntegrity() => _native.checkIntegrity();
 
-  /// Drops cached pages (call on OS memory warnings).
   void releaseMemory() {
     _objects.clear();
     _native.releaseMemory();
@@ -803,7 +773,7 @@ final class DataX._(final NativeDatabase _native, final String path, final Durab
 /// Checks every page of the closed database [path], and that [version] can open
 /// it; throws otherwise.
 void verifyDatabaseFile(String path, EncryptionKey? key, int version) {
-  final db = DataX._(NativeDatabase.open(path, create: false, key: key), path, .normal);
+  final db = $DataX._(NativeDatabase.open(path, create: false, key: key), path, .normal);
   try {
     if (db._native.takeWalRecovery() case WalRecovery(lostCommits: > 0)) {
       throw CorruptionException(-2, 'the WAL next to the backup is damaged');

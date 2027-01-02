@@ -190,7 +190,7 @@ void main() {
 
   test('queries still hear about entities with assigned ids', () async {
     final changes = <Set<Object>?>[];
-    final sub = db.dataX.changes.where((c) => c.collection == 'User').listen((c) => changes.add(c.keys));
+    final sub = $dxOf(db).changes.where((c) => c.collection == 'User').listen((c) => changes.add(c.keys));
     await db.users.put(const User(email: 'a@x.io', name: 'A'));
     await db.users.putAll(const [User(email: 'b@x.io', name: 'B'), User(id: 9, email: 'c@x.io', name: 'C')]);
     await db.users.deleteAll();

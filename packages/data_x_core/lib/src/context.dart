@@ -74,7 +74,7 @@ abstract class DataXContext({
   /// null for a plain database.
   final Encryption? encryption,
 }) {
-  DataX? _db;
+  $DataX? _db;
   final Map<Type, EntityTable<Object?>> _tables = {};
 
   /// The generated schemas: `@override DataXSchemas get schemas => _schemas;`.
@@ -143,7 +143,7 @@ abstract class DataXContext({
   }
 
   void _tellWalRecovery() {
-    final recovery = takeWalRecovery(dataX.path);
+    final recovery = takeWalRecovery(_dataX.path);
     if (recovery == null) return;
     try {
       onWalRecovery(WalRecoveryReport(lostCommits: recovery.lostCommits, original: recovery.original));
@@ -154,8 +154,10 @@ abstract class DataXContext({
 
   bool get isOpen => _db?.isClosed == false;
 
-  /// The underlying database (stats, checkpoints, integrity checks, changes).
-  DataX get dataX => _db ?? (throw StateError('data_x: $runtimeType is not open; call open() first'));
+  /// Statistics, checkpoints, integrity checks and compaction.
+  late final DataXMaintenance maintenance = DataXMaintenance._(this);
+
+  $DataX get _dataX => _db ?? (throw StateError('data_x: $runtimeType is not open; call open() first'));
 
   /// The async open that is running, unless [close] was called after it.
   Future<void>? _opening;
@@ -236,7 +238,7 @@ abstract class DataXContext({
   Future<void> _openOnce(String? directory) async {
     _tables.clear();
     try {
-      _db = await openDatabase(
+      _db = await $openDatabase(
         directory: directory,
         onUpgrade: (db, from, to) {
           _db = db;
@@ -280,7 +282,7 @@ abstract class DataXContext({
   void _openOnceSync() {
     _tables.clear();
     try {
-      _db = DataX.openSync(
+      _db = $DataX.openSync(
         pathIn(_directoryOrThrow(_openedIn)),
         schemas: [...schemas.tables.values],
         version: version,
@@ -310,7 +312,7 @@ abstract class DataXContext({
 
   /// Opens the engine. `data_x_flutter` overrides this to pick app directories,
   /// stored keys, file protection and lifecycle handling.
-  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) async => DataX.open(
+  Future<$DataX> $openDatabase({required String? directory, required $DxUpgrade onUpgrade}) async => $DataX.open(
     pathIn(_directoryOrThrow(directory)),
     schemas: [...schemas.tables.values],
     version: version,
@@ -350,32 +352,44 @@ abstract class DataXContext({
     final schema =
         schemas.tables[T] ??
         (throw StateError('data_x: $T is not a table of $runtimeType; run build_runner after adding its getter'));
-    final t = schema.withType(<X>(s) => dataX.table<X>(s)) as EntityTable<T>;
+    final t = schema.withType(<X>(s) => _dataX.table<X>(s)) as EntityTable<T>;
     _tables[T] = t;
     return t;
   }
 
   /// The box [name] with `int` or `String` keys. Typed values use their
   /// generated codec; `dynamic` and primitive values use [DynamicCodec].
-  Box<K, V> box<K extends Object, V>(String name) => dataX.box<K, V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
+  Box<K, V> box<K extends Object, V>(String name) => _dataX.box<K, V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
 
   /// The box [name] that holds one value without a key, such as the settings of
   /// the app. The value uses the same codecs as in [box].
   SingleBox<V> singleBox<V extends Object>(String name) =>
-      dataX.singleBox<V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
+      _dataX.singleBox<V>(name, codec: schemas.codecs[V] as DataXCodec<V>?);
 
-  /// Runs [fn] in one write transaction (see [DataX.write]).
-  Future<R> write<R>(FutureOr<R> Function() fn, {Durability? durability}) => dataX.write(fn, durability: durability);
-
-  /// Synchronous [write] (see [DataX.writeSync]).
-  R writeSync<R>(R Function() fn, {Durability? durability}) => dataX.writeSync(fn, durability: durability);
-
-  /// Writes a copy of the open database to the file [path] while it is in use
-  /// (see [DataX.backupTo]); [restoreFrom] takes it back.
+  /// Runs [fn] in one write transaction: all Box and Table operations of this
+  /// database inside it (sync or async variants) see each other and commit
+  /// together; an exception rolls everything back. The fsync runs off this thread.
   ///
-  /// The copy is encrypted with the same key. With [Encryption.managed] that key
-  /// never leaves the device, so its backups can only be restored there.
-  Future<void> backupTo(String path) => dataX.backupTo(path);
+  /// With [durability] `.full` the result arrives once this transaction, and
+  /// every one before it, is on disk: for the few writes a power loss must not
+  /// undo in a database with `.normal` durability. It can only make a write
+  /// safer: `.normal` changes nothing in a `.full` database, and inside a
+  /// running transaction `.full` applies to that one when it commits.
+  Future<R> write<R>(FutureOr<R> Function() fn, {Durability? durability}) => _dataX.write(fn, durability: durability);
+
+  /// Synchronous [write].
+  R writeSync<R>(R Function() fn, {Durability? durability}) => _dataX.writeSync(fn, durability: durability);
+
+  /// Writes a copy of the open database to the file [path], replacing one there:
+  /// the state at this moment, with every write called before. Reads and writes go
+  /// on meanwhile; the work runs on a helper isolate. [restoreFrom] takes it back.
+  ///
+  /// Every page is checked on the way, so a damaged database throws a
+  /// [CorruptionException] and an existing backup stays as it was. The copy is an
+  /// ordinary data_x database, encrypted with the same key. With
+  /// [Encryption.managed] that key never leaves the device, so its backups can only
+  /// be restored there.
+  Future<void> backupTo(String path) => _dataX.backupTo(path);
 
   /// Replaces the whole database with the backup at [path] and opens it.
   ///
@@ -459,6 +473,42 @@ abstract class DataXContext({
     await action?.call();
   }
 }
+
+/// Looks after the file of an open [DataXContext]: `db.maintenance`.
+final class DataXMaintenance._(final DataXContext _context) {
+  /// Path of the open file; its WAL is next to it (`$path-wal`).
+  String get path => _context._dataX.path;
+
+  /// Pages, free pages, WAL frames and cache of the database.
+  DataXStats stats() => _context._dataX.stats();
+
+  /// Copies the WAL into the main file and empties the WAL file (the copying also
+  /// runs automatically, but keeps the size of the WAL file for the next commits).
+  /// Readers in other isolates may still need the WAL, and a write may be running:
+  /// with [wait] this waits for them, else it returns false and the engine does it
+  /// once they are done. A `write()` that is still open in this isolate cannot be
+  /// waited for, so that throws a [StateError] unless [wait] is false.
+  bool checkpoint({bool wait = true}) => _context._dataX.checkpoint(wait: wait);
+
+  /// Verifies every page (expensive).
+  IntegrityReport checkIntegrity() => _context._dataX.checkIntegrity();
+
+  /// Empties the page and object caches.
+  void releaseMemory() => _context._dataX.releaseMemory();
+
+  /// Shrinks the file to the pages in use (deleted data leaves free pages that
+  /// are reused but never returned to the file system). Waits for this
+  /// database's pending writes and queues later ones behind it; at the end it
+  /// waits until readers of other isolates finish their current snapshot. The
+  /// work runs on a helper isolate.
+  Future<CompactionReport> compact() => _context._dataX.compact();
+
+  /// [compact] on the calling thread (blocks it until done).
+  CompactionReport compactSync() => _context._dataX.compactSync();
+}
+
+/// The database behind [context] (internal).
+$DataX $dxOf(DataXContext context) => context._dataX;
 
 /// One call of `onCorruption`: what it may do with the files.
 final class _Damage(final DataXContext context, final String path, final Future<EncryptionKey?> Function() key) {

@@ -1,7 +1,7 @@
 part of 'data_x.dart';
 
 /// Debug-mode check: do the stored records still fit the entity class?
-extension _FieldCheck on DataX {
+extension _FieldCheck on $DataX {
   /// Compares the fields of [schema] with those of the last debug open and
   /// prints a warning when stored values would silently read as an empty value
   /// or be lost. The new fields are remembered once nothing is wrong or the

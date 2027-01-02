@@ -8,11 +8,11 @@ import 'package:test/test.dart';
 
 void main() {
   late Directory dir;
-  late DataX db;
+  late $DataX db;
 
   setUp(() async {
     dir = Directory.systemTemp.createTempSync('dx_box');
-    db = await DataX.open('${dir.path}/t.dx');
+    db = await $DataX.open('${dir.path}/t.dx');
   });
 
   tearDown(() async {
@@ -143,7 +143,7 @@ void main() {
     await db.close();
     final f = box.put('x', 1);
     await expectLater(f, throwsA(isA<DataXException>()));
-    db = await DataX.open('${dir.path}/t.dx');
+    db = await $DataX.open('${dir.path}/t.dx');
   });
 
   test('a write never blocks this thread while another isolate holds the writer', () async {
@@ -278,7 +278,7 @@ void main() {
     expect(() => db.writeSync(db.compactSync), throwsStateError);
 
     await db.close();
-    db = await DataX.open(path);
+    db = await $DataX.open(path);
     final reopened = db.box<int, Uint8List>('blobs');
     expect(reopened.lengthSync, 102);
     for (var i = 0; i < 400; i += 4) {
@@ -308,29 +308,29 @@ void main() {
     final box = db.box<String, String>('persist');
     await box.put('k', 'v');
     await db.close();
-    db = DataX.openSync('${dir.path}/t.dx');
+    db = $DataX.openSync('${dir.path}/t.dx');
     expect(db.box<String, String>('persist').getSync('k'), 'v');
   });
 
   test('encrypted database', () async {
     final path = '${dir.path}/enc.dx';
     final key = Uint8List.fromList(List.generate(32, (i) => i));
-    final enc = await DataX.open(path, key: EncryptionKey.raw(key));
+    final enc = await $DataX.open(path, key: EncryptionKey.raw(key));
     await enc.box<String, String>('secrets').put('token', 'TOP-SECRET-VALUE');
     await enc.close();
     expect(String.fromCharCodes(File(path).readAsBytesSync()).contains('TOP-SECRET'), isFalse);
 
-    await expectLater(DataX.open(path), throwsA(isA<KeyRequiredException>()));
-    await expectLater(DataX.open(path, key: EncryptionKey.raw(Uint8List(32))), throwsA(isA<WrongKeyException>()));
-    final again = await DataX.open(path, key: EncryptionKey.raw(key));
+    await expectLater($DataX.open(path), throwsA(isA<KeyRequiredException>()));
+    await expectLater($DataX.open(path, key: EncryptionKey.raw(Uint8List(32))), throwsA(isA<WrongKeyException>()));
+    final again = await $DataX.open(path, key: EncryptionKey.raw(key));
     expect(again.box<String, String>('secrets').getSync('token'), 'TOP-SECRET-VALUE');
     await again.close();
 
-    final pass = await DataX.open('${dir.path}/pass.dx', key: const EncryptionKey.passphrase('correct horse'));
+    final pass = await $DataX.open('${dir.path}/pass.dx', key: const EncryptionKey.passphrase('correct horse'));
     await pass.box<int, int>('x').put(1, 1);
     await pass.close();
     await expectLater(
-      DataX.open('${dir.path}/pass.dx', key: const EncryptionKey.passphrase('wrong')),
+      $DataX.open('${dir.path}/pass.dx', key: const EncryptionKey.passphrase('wrong')),
       throwsA(isA<WrongKeyException>()),
     );
   });
@@ -368,7 +368,7 @@ final class const _ViewCodec() implements DataXCodec<Uint8List> {
 
 /// Opens [path] in another isolate and holds its writer slot for 300 ms.
 Future<int> Function() _holdWriter(String path, SendPort ready) => () async {
-  final other = await DataX.open(path);
+  final other = await $DataX.open(path);
   final box = other.box<String, int>('busy');
   other.writeSync(() {
     box.putSync('other', 7);

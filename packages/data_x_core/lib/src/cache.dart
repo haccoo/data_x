@@ -24,7 +24,7 @@ final class _Entries {
 /// Marks a cache miss ([_Entries.lookup]); a cached value may itself be null.
 const Object _miss = Object();
 
-/// Object cache of a [DataX] instance: decoded entities and box values shared
+/// Object cache of a [$DataX] instance: decoded entities and box values shared
 /// between reads, so a repeated read skips the engine and the decoder.
 ///
 /// Consistency rule: every entry belongs to one committed state of the

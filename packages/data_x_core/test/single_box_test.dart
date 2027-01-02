@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:data_x_core/data_x_core.dart' show $dxOf;
 import 'package:test/test.dart';
 
 import 'support/database.dart';
@@ -42,7 +43,7 @@ void main() {
     await db.preferences.put(const Preferences(language: 'tr'));
     expect(await db.home.get(), isNull);
     expect(
-      () => db.dataX.singleBox<Address>('preferences'),
+      () => $dxOf(db).singleBox<Address>('preferences'),
       throwsStateError,
       reason: 'the name is taken by a box of another type',
     );
@@ -121,10 +122,10 @@ void main() {
   });
 
   test('works without a generated codec', () async {
-    final box = db.dataX.singleBox<Map<String, Object?>>('raw');
+    final box = $dxOf(db).singleBox<Map<String, Object?>>('raw');
     await box.put({'a': 1});
     expect(await box.get(), {'a': 1});
-    final count = db.dataX.singleBox<int>('count');
+    final count = $dxOf(db).singleBox<int>('count');
     expect(await count.update((n) => (n ?? 0) + 1), 1);
     expect(await count.update((n) => (n ?? 0) + 1), 2);
   });

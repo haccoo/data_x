@@ -28,7 +28,7 @@ abstract class DataXContext({
   final bool manageLifecycle = true,
 }) extends core.DataXContext {
   @override
-  Future<DataX> openDatabase({required String? directory, required Migration onUpgrade}) => DataXFlutter.open(
+  Future<$DataX> $openDatabase({required String? directory, required $DxUpgrade onUpgrade}) => AppStorage.open(
     name,
     schemas: [...schemas.tables.values],
     version: version,
@@ -43,11 +43,11 @@ abstract class DataXContext({
 
   @override
   Future<String> databasePath(String? directory) =>
-      DataXFlutter.pathOf(name, directory: directory, encryption: encryption, excludeFromBackup: excludeFromBackup);
+      AppStorage.pathOf(name, directory: directory, encryption: encryption, excludeFromBackup: excludeFromBackup);
 
   @override
   Future<EncryptionKey?> databaseKey() async =>
-      encryption is ManagedEncryption ? await DataXFlutter.managedKey(name) : await super.databaseKey();
+      encryption is ManagedEncryption ? await AppStorage.managedKey(name) : await super.databaseKey();
 
   /// Deletes the files of this (closed) database, damaged ones that were kept
   /// included, and, with
@@ -62,7 +62,7 @@ abstract class DataXContext({
     return $dxCloseThen(
       this,
       (directory) => encryption is ManagedEncryption
-          ? DataXFlutter.delete(name, directory: directory)
+          ? AppStorage.delete(name, directory: directory)
           : deleteDatabaseFiles(name, directory: directory),
     );
   }

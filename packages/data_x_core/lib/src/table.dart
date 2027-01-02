@@ -25,9 +25,9 @@ abstract final class QStart implements QAfterWhere {}
 /// Reads start with [query]. Writes return the stored entities: an `int` id of
 /// `0` is assigned on put and the returned copy carries it. The generated
 /// extension of each entity adds `update(id, change)`, `delete(id)` and
-/// `deleteAll([ids])` with the entity's id type. Inside [DataX.write] / [DataX.writeSync] every method joins
+/// `deleteAll([ids])` with the entity's id type. Inside `write()` / `writeSync()` every method joins
 /// that transaction.
-final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final Map<String, int> _indexIds) {
+final class EntityTable<T>._(final $DataX _db, final EntitySchema<T> schema, final Map<String, int> _indexIds) {
   String get name => schema.name;
 
   int _indexId(String name) => _indexIds[name] ?? (throw ArgumentError('data_x: no index "$name" on ${schema.name}'));
@@ -61,8 +61,8 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
   }
 
   /// Cached entities of this table when reads may use them right now (see
-  /// [DataX._cacheFor]), else null.
-  _Entries? _cache() => db._cacheFor(name, immutable: schema.immutable);
+  /// [$DataX._cacheFor]), else null.
+  _Entries? _cache() => _db._cacheFor(name, immutable: schema.immutable);
 
   /// The entity stored under primary key [key] with record [value]: the cached
   /// instance when there is one, else decoded (and cached).
@@ -129,14 +129,14 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
     final list = entities.toList(growable: false);
     if (list.isEmpty) return const [];
     final (batch, auto, changes) = _puts(list);
-    return _stored(list, auto, db._writeBatchSync(batch, changes));
+    return _stored(list, auto, _db._writeBatchSync(batch, changes));
   }
 
   Future<List<T>> putAll(Iterable<T> entities) async {
     final list = entities.toList(growable: false);
     if (list.isEmpty) return const [];
     final (batch, auto, changes) = _puts(list);
-    return _stored(list, auto, await db._writeBatch(batch, changes));
+    return _stored(list, auto, await _db._writeBatch(batch, changes));
   }
 
   /// Puts [entity] unless a record with its id exists; returns whether it was
@@ -145,12 +145,12 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
   /// id (`0` asks for a new one, which is never taken).
   bool putIfAbsentSync(T entity) {
     _checkHasId(entity);
-    return db.writeSync(() => _putIfAbsent(entity));
+    return _db.writeSync(() => _putIfAbsent(entity));
   }
 
   Future<bool> putIfAbsent(T entity) async {
     _checkHasId(entity);
-    return db.write(() => _putIfAbsent(entity));
+    return _db.write(() => _putIfAbsent(entity));
   }
 
   void _checkHasId(T entity) {
@@ -161,7 +161,7 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
 
   bool _putIfAbsent(T entity) {
     final key = schema.idKind.encode(schema.getId(entity));
-    if (db._readTxn((t) => t.getWith(name, key, (_) => true)) ?? false) return false;
+    if (_db._readTxn((t) => t.getWith(name, key, (_) => true)) ?? false) return false;
     putSync(entity);
     return true;
   }
@@ -188,25 +188,25 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
 
   int _deleteSync(Iterable<Object>? ids) {
     if (ids == null) {
-      return opResult(db._writeBatchSync(OpBatch()..clearCollection(name), _ChangeSet()..all(name)), 0);
+      return opResult(_db._writeBatchSync(OpBatch()..clearCollection(name), _ChangeSet()..all(name)), 0);
     }
     final list = ids.toList(growable: false);
     if (list.isEmpty) return 0;
-    return _sumResults(db._writeBatchSync(_deletes(list), _ChangeSet()..addAll(name, list)), list.length);
+    return _sumResults(_db._writeBatchSync(_deletes(list), _ChangeSet()..addAll(name, list)), list.length);
   }
 
   Future<int> _delete(Iterable<Object>? ids) async {
     if (ids == null) {
-      return opResult(await db._writeBatch(OpBatch()..clearCollection(name), _ChangeSet()..all(name)), 0);
+      return opResult(await _db._writeBatch(OpBatch()..clearCollection(name), _ChangeSet()..all(name)), 0);
     }
     final list = ids.toList(growable: false);
     if (list.isEmpty) return 0;
-    return _sumResults(await db._writeBatch(_deletes(list), _ChangeSet()..addAll(name, list)), list.length);
+    return _sumResults(await _db._writeBatch(_deletes(list), _ChangeSet()..addAll(name, list)), list.length);
   }
 
   // ---- reads ----------------------------------------------------------------------
 
-  int _countSync() => db._readTxn((t) => t.info(name))?.count ?? 0;
+  int _countSync() => _db._readTxn((t) => t.info(name))?.count ?? 0;
 
   /// Entities for [ids] (null where missing), in one native call.
   List<T?> _getManySync(List<Object> ids) {
@@ -225,7 +225,7 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
     }
     if (missing.isEmpty) return out;
     // Decoded straight from native memory: generated decoders copy what they keep.
-    db._readTxn(
+    _db._readTxn(
       (t) => t.getManyWith(name, [for (final i in missing) kind.encode(ids[i])], (j, v) {
         final id = ids[missing[j]];
         final e = schema.decode(id, RecordReader.of(v));
@@ -243,7 +243,7 @@ final class EntityTable<T>._(final DataX db, final EntitySchema<T> schema, final
       final hit = cache.lookup(id);
       if (!identical(hit, _miss)) return hit as T;
     }
-    final e = db._readTxn(
+    final e = _db._readTxn(
       (t) => t.getWith(name, schema.idKind.encode(id), (v) => schema.decode(id, RecordReader.of(v))),
     );
     if (e != null) cache?.put(id, e);
@@ -310,7 +310,7 @@ final class Query<T, S>._(
     final push = _pushDown;
     final range = _range ?? _Range(null, Bound.unbounded, Bound.unbounded);
     final cache = table._cache();
-    return table.db._readTxn((t) {
+    return table._db._readTxn((t) {
       final nativeOffset = push ? skip : 0;
       final nativeLimit = push ? (limit ?? _unbounded) : _unbounded;
       // Records are decoded straight from native memory (decoders copy what
@@ -413,7 +413,7 @@ final class Query<T, S>._(
     if (_filters.isNotEmpty || _sort != null) return [for (final e in _run(null, 0)) _table.schema.getId(e)];
     final range = _range ?? _Range(null, Bound.unbounded, Bound.unbounded);
     final kind = _table.schema.idKind;
-    return _table.db._readTxn((t) {
+    return _table._db._readTxn((t) {
       if (range.index != null) {
         return [for (final pk in _primaryKeys(t, index: _table._indexId(range.index!), range: range)) kind.decode(pk)];
       }
@@ -454,7 +454,7 @@ final class Query<T, S>._(
     if (range == null || _filters.isNotEmpty) return _ids().length;
     // Index condition only: the engine counts, nothing crosses the boundary.
     final index = range.index;
-    return _table.db._readTxn(
+    return _table._db._readTxn(
       (t) => t.count(
         _table.name,
         index: index == null ? null : _table._indexId(index),
@@ -474,7 +474,7 @@ final class Query<T, S>._(
 
   /// Emits the matches (all, or a page like [getSync]) now when
   /// [fireImmediately], and again after every commit that changed the table.
-  Stream<List<T>> watch({int? limit, int skip = 0, bool fireImmediately = true}) => _table.db._watch(
+  Stream<List<T>> watch({int? limit, int skip = 0, bool fireImmediately = true}) => _table._db._watch(
     (c) => c.collection == _table.name,
     () => getSync(limit: limit, skip: skip),
     fireImmediately: fireImmediately,
@@ -558,17 +558,17 @@ List<T?> $dxGetByIdsSync<T>(Query<T, QStart> q, Iterable<Object> ids) {
   return [for (final e in found) e == null ? null : present[i++]];
 }
 
-Stream<T?> $dxWatchById<T>(Query<T, QStart> q, Object id, {required bool fireImmediately}) => q._table.db._watch(
+Stream<T?> $dxWatchById<T>(Query<T, QStart> q, Object id, {required bool fireImmediately}) => q._table._db._watch(
   (c) => c.collection == q._table.name && (c.keys == null || c.keys!.contains(id)),
   () => $dxGetByIdSync(q, id),
   fireImmediately: fireImmediately,
 );
 
 T? $dxUpdateSync<T>(EntityTable<T> t, Object id, T Function(T current) change) =>
-    t.db.writeSync(() => t._update(id, change));
+    t._db.writeSync(() => t._update(id, change));
 
 Future<T?> $dxUpdate<T>(EntityTable<T> t, Object id, T Function(T current) change) =>
-    t.db.write(() => t._update(id, change));
+    t._db.write(() => t._update(id, change));
 
 bool $dxDeleteSync<T>(EntityTable<T> t, Object id) => t._deleteSync([id]) == 1;
 
@@ -639,7 +639,7 @@ final class _Loader<T>(final _Graph graph, final EntityTable<T> table, final Lis
 
   @override
   void forward<E>(ForwardLinkDef<T, E> link) {
-    final target = table.db.table(link.target());
+    final target = table._db.table(link.target());
     final ids = <Object>{for (final e in rows) ?link.foreignKey(e)}.toList();
     final found = target._getManySync(ids);
     final byId = <Object, E>{};
@@ -662,13 +662,13 @@ final class _Loader<T>(final _Graph graph, final EntityTable<T> table, final Lis
 
   @override
   void backward<E>(BacklinkDef<T, E> link) {
-    final target = table.db.table(link.target());
+    final target = table._db.table(link.target());
     final kind = table.schema.idKind;
     final targetQuery = target.query();
     final index = target._indexId(link.index);
     final cache = target._cache();
     // One snapshot: the children's primary keys per parent, then all children in one read.
-    final (perRow, children) = table.db._readTxn((t) {
+    final (perRow, children) = table._db._readTxn((t) {
       final perRow = [
         for (final e in rows)
           () {

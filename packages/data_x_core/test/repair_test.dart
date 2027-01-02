@@ -69,7 +69,7 @@ void main() {
 
   /// Every table answers, and the indexes agree with the records.
   void expectConsistent(TestDatabase db) {
-    db.dataX.checkIntegrity();
+    db.maintenance.checkIntegrity();
     final users = db.users.query().getSync();
     for (final u in users) {
       expect(u.name, 'user ${u.id}');

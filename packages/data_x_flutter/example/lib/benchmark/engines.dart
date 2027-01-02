@@ -61,7 +61,7 @@ final class DataXTableEngine implements BenchEngine {
   Future<void> deleteAll(List<int> ids) => _db.users.deleteAll(ids);
 
   @override
-  Future<void> compact() => _db.dataX.compact();
+  Future<void> compact() => _db.maintenance.compact();
 
   @override
   Future<void> putBlobs(Map<int, Uint8List> blobs) =>
@@ -120,7 +120,7 @@ final class DataXBoxEngine implements BenchEngine {
   Future<void> deleteAll(List<int> ids) => _db.userBox.deleteAll(ids);
 
   @override
-  Future<void> compact() => _db.dataX.compact();
+  Future<void> compact() => _db.maintenance.compact();
 
   @override
   Future<void> putBlobs(Map<int, Uint8List> blobs) => _db.blobBox.putAll(blobs);

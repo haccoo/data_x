@@ -203,7 +203,7 @@ void main() {
   test('releaseMemory empties the cache', () async {
     final m = db.members.putSync(const Member(teamId: 1, nick: 'x'));
     final a = db.members.query().getByIdSync(m.id);
-    db.dataX.releaseMemory();
+    db.maintenance.releaseMemory();
     await nextTurn();
     final b = db.members.query().getByIdSync(m.id);
     expect(identical(a, b), isFalse);

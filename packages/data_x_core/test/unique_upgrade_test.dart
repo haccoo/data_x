@@ -51,7 +51,7 @@ void main() {
     db.users.putSync(db.users.query().getByIdSync(3)!.copyWith(name: 'Renamed'));
     expect(db.users.query().nameEqualTo('Other').countSync(), 0);
     expect(db.users.query().nameEqualTo('Renamed').countSync(), 1);
-    expect(db.dataX.checkIntegrity().records, greaterThan(0));
+    expect(db.maintenance.checkIntegrity().records, greaterThan(0));
   }
 
   for (final indexed in [false, true]) {
@@ -67,7 +67,7 @@ void main() {
         },
       );
       await db.open();
-      expect(db.dataX.version, 2);
+      expect($dxOf(db).version, 2);
       expectUnique(db);
       await db.close();
       await db.open();
@@ -99,7 +99,7 @@ void main() {
     expect(runs, 2);
 
     final old = TestDatabaseV2(dir.path)..openSync();
-    expect(old.dataX.version, 1);
+    expect($dxOf(old).version, 1);
     expect(old.users.query().countSync(), 3);
     expect(old.users.query().nameEqualTo('Same').countSync(), 2, reason: 'the old index is untouched');
     await old.close();

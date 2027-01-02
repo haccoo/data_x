@@ -45,7 +45,7 @@ final class DataXStats(
 /// See `WalRecoveryReport`.
 typedef WalRecovery = ({int lostCommits, String? original});
 
-/// Result of [DataX.compact]: the file's size in 16 KiB pages before and after.
+/// Result of `compact()`: the file's size in 16 KiB pages before and after.
 final class CompactionReport(final int pagesBefore, final int pagesAfter) {
   /// Bytes the file shrank by.
   int get bytesFreed => (pagesBefore - pagesAfter) * 16384;

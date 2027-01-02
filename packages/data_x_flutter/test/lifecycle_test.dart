@@ -10,8 +10,9 @@ void main() {
 
   test('lifecycle events checkpoint and trim managed databases', () async {
     final dir = Directory.systemTemp.createTempSync('dx_flutter');
-    final db = (await DataX.open('${dir.path}/f.dx')).manageLifecycle();
-    final box = db.box<String, int>('counters');
+    final db = _Database(dir.path);
+    await db.open();
+    final box = db.counters;
     for (var i = 0; i < 100; i++) {
       await box.put('a', i);
     }
@@ -45,8 +46,16 @@ void main() {
     expect(wal.lengthSync(), lessThan(100), reason: 'not skipped for good');
     expect(box.getSync('a'), 100);
 
-    DataXLifecycle.detach(db);
     await db.close();
     dir.deleteSync(recursive: true);
   });
+}
+
+class _Database(String directory) extends DataXContext {
+  this : super(name: 'f', directory: directory);
+
+  Box<String, int> get counters => box<String, int>('counters');
+
+  @override
+  DataXSchemas get schemas => const DataXSchemas();
 }

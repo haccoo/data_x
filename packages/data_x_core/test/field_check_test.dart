@@ -27,7 +27,7 @@ void main() {
         withId: user.withId,
         fields: fields,
       );
-      final db = await DataX.open('${dir.path}/t.dx', schemas: [schema], version: version);
+      final db = await $DataX.open('${dir.path}/t.dx', schemas: [schema], version: version);
       if (put) db.table(schema).putSync(const User(email: 'a', name: 'b'));
       await db.close();
     }, zoneSpecification: ZoneSpecification(print: (_, _, _, line) => out.writeln(line)));

@@ -7,27 +7,16 @@ import 'package:flutter/services.dart';
 
 import 'lifecycle.dart';
 import 'messages.g.dart';
-import 'test_storage.dart';
 
-/// Opens data_x databases in the app's private storage, with keys kept in the
-/// platform's secure storage (Keychain, Android Keystore, libsecret, DPAPI).
-abstract final class DataXFlutter {
+/// Opens databases in the app's private storage, with keys kept in the platform's
+/// secure storage (Keychain, Android Keystore, libsecret, DPAPI). Internal: apps
+/// use a `DataXContext`.
+abstract final class AppStorage {
   static DataXHostApi _host = DataXHostApi();
   static final Map<String, Future<Uint8List>> _pendingKeys = {};
 
   /// Replaces the platform channel (tests only).
-  @visibleForTesting
   static set hostApi(DataXHostApi api) => _host = api;
-
-  /// Replaces the platform for unit tests: databases go below [directory] and keys
-  /// stay in memory, so `encryption: .managed` works there too. Call it in `setUp`;
-  /// every call starts without keys.
-  @visibleForTesting
-  static TestStorage useTestStorage(String directory) {
-    final storage = TestStorage(directory);
-    _host = TestHost(storage);
-    return storage;
-  }
 
   /// The app's private directories.
   static Future<PlatformDirectories> directories() => _host.directories();
@@ -36,7 +25,7 @@ abstract final class DataXFlutter {
   ///
   /// [encryption] says where the key comes from: with [Encryption.managed] a
   /// random 256-bit key is created on first open and kept in secure storage
-  /// under [keyAlias] (default `data_x/<name>`); with [Encryption.key] the
+  /// under `data_x/<name>`; with [Encryption.key] the
   /// callback returns your key. When the file exists but its stored key is
   /// gone, [KeyLostException] is thrown and nothing is changed; when the secure
   /// storage cannot be used right now, [KeyUnavailableException].
@@ -49,14 +38,13 @@ abstract final class DataXFlutter {
   ///
   /// [protection] is the iOS data protection class of the files; the default
   /// keeps the database usable in the background after the first unlock.
-  static Future<DataX> open(
+  static Future<$DataX> open(
     String name, {
     List<EntitySchema<Object?>> schemas = const [],
     int version = 1,
-    Migration? onUpgrade,
+    $DxUpgrade? onUpgrade,
     Durability durability = .normal,
     Encryption? encryption,
-    String? keyAlias,
     String? directory,
     bool excludeFromBackup = false,
     FileProtection protection = .completeUntilFirstUserAuthentication,
@@ -67,7 +55,7 @@ abstract final class DataXFlutter {
     final dir = File(path).parent.path;
     await Directory(dir).create(recursive: true);
 
-    final alias = keyAlias ?? 'data_x/$name';
+    final alias = _aliasOf(name);
     var keyLost = false;
     final EncryptionKey? dbKey;
     switch (encryption) {
@@ -84,9 +72,9 @@ abstract final class DataXFlutter {
       case KeyEncryption(:final key):
         dbKey = await key();
     }
-    final DataX db;
+    final $DataX db;
     try {
-      db = await DataX.open(
+      db = await $DataX.open(
         path,
         schemas: schemas,
         version: version,
@@ -113,7 +101,8 @@ abstract final class DataXFlutter {
       await db.close();
       rethrow;
     }
-    return manageLifecycle ? db.manageLifecycle() : db;
+    if (manageLifecycle) DataXLifecycle.attach(db);
+    return db;
   }
 
   /// Path of the file [open] uses with these arguments.
@@ -130,8 +119,8 @@ abstract final class DataXFlutter {
   /// The stored key of a database with [Encryption.managed]; throws a
   /// [KeyLostException] when there is none and a [KeyUnavailableException] when the
   /// secure storage cannot be used right now.
-  static Future<EncryptionKey> managedKey(String name, {String? keyAlias}) async {
-    final alias = keyAlias ?? 'data_x/$name';
+  static Future<EncryptionKey> managedKey(String name) async {
+    final alias = _aliasOf(name);
     final key = await _storedKey(alias, create: false);
     if (key == null) throw KeyLostException(-200, 'the key "$alias" is not in secure storage');
     return EncryptionKey.raw(key);
@@ -142,11 +131,13 @@ abstract final class DataXFlutter {
   /// The key goes first: when the secure storage cannot be used right now, this
   /// throws a [KeyUnavailableException] and nothing is deleted. Without [directory]
   /// both default directories are searched.
-  static Future<void> delete(String name, {String? keyAlias, String? directory}) async {
-    final alias = keyAlias ?? 'data_x/$name';
+  static Future<void> delete(String name, {String? directory}) async {
+    final alias = _aliasOf(name);
     await _available(alias, () => _host.deleteKey(alias));
     await deleteDatabaseFiles(name, directory: directory);
   }
+
+  static String _aliasOf(String name) => 'data_x/$name';
 
   static Future<String> _defaultDirectory({required bool exclude}) async {
     final dirs = await _host.directories();
@@ -195,7 +186,7 @@ abstract final class DataXFlutter {
 
 /// Deletes the files of a closed database, not its key.
 Future<void> deleteDatabaseFiles(String name, {String? directory}) async {
-  final dirs = directory == null ? await DataXFlutter.directories() : null;
+  final dirs = directory == null ? await AppStorage.directories() : null;
   final candidates = directory != null ? [directory] : {dirs!.support, dirs.noBackup};
   final leftovers = RegExp('^${RegExp.escape(name)}\\.dx\\.(damaged-|dx-)');
   for (final dir in candidates) {

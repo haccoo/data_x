@@ -7,6 +7,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:data_x_core/data_x_core.dart';
+import 'package:data_x_core/src/data_x.dart' show DataXChange;
 import 'package:ffi/ffi.dart';
 import 'package:test/test.dart';
 
@@ -44,7 +45,7 @@ void main() {
         final db = TestDatabase(dir.path, durability: full ? .full : .normal);
         await db.open();
         final changes = <DataXChange>[];
-        db.dataX.changes.listen(changes.add);
+        $dxOf(db).changes.listen(changes.add);
         final counts = <int>[];
         db.users.query().watch().listen((l) => counts.add(l.length));
         const user = User(email: 'a@x.io', name: 'a');

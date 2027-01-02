@@ -4,7 +4,7 @@ part of 'data_x.dart';
 /// user. For many values under their own keys use a [Box].
 ///
 /// Stored as the only entry of a box, so it behaves like one: reads run on the
-/// calling isolate, writes inside [DataX.write] / [DataX.writeSync] join that
+/// calling isolate, writes inside `write()` / `writeSync()` join that
 /// transaction.
 final class SingleBox<V extends Object>._(final Box<String, V> _box) {
   /// Part of the file format: changing it would lose stored values.
@@ -25,9 +25,9 @@ final class SingleBox<V extends Object>._(final Box<String, V> _box) {
   /// Replaces the value with what [change] returns for the current one (null
   /// when nothing is stored) and returns it. Reading and writing are one
   /// transaction, so changes made at the same time do not overwrite each other.
-  V updateSync(V Function(V? current) change) => _box.db.writeSync(() => _update(change));
+  V updateSync(V Function(V? current) change) => _box._db.writeSync(() => _update(change));
 
-  Future<V> update(V Function(V? current) change) => _box.db.write(() => _update(change));
+  Future<V> update(V Function(V? current) change) => _box._db.write(() => _update(change));
 
   V _update(V Function(V? current) change) {
     final value = change(getSync());

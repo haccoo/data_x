@@ -1,6 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'messages.g.dart';
+import 'open.dart';
+
+/// Helpers for the unit tests of an app.
+abstract final class DataXFlutter {
+  /// Replaces the platform for unit tests: databases go below [directory] and keys
+  /// stay in memory, so `encryption: .managed` works there too. Call it in `setUp`;
+  /// every call starts without keys.
+  @visibleForTesting
+  static TestStorage useTestStorage(String directory) {
+    final storage = TestStorage(directory);
+    AppStorage.hostApi = TestHost(storage);
+    return storage;
+  }
+}
 
 /// Stand-in for the platform in unit tests, made by `DataXFlutter.useTestStorage`:
 /// app directories inside [directory], and keys that are only kept in memory.

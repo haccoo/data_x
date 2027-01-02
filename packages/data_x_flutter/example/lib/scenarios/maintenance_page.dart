@@ -14,9 +14,9 @@ class const MaintenancePage({super.key, required final Database db}) extends Sta
 
 class _MaintenancePageState extends State<MaintenancePage> {
   Database get db => widget.db;
-  DataX get dx => db.dataX;
+  DataXMaintenance get maintenance => db.maintenance;
 
-  late DataXStats stats = dx.stats();
+  late DataXStats stats = maintenance.stats();
   final log = <(String, String)>[];
   bool busy = false;
 
@@ -25,8 +25,8 @@ class _MaintenancePageState extends State<MaintenancePage> {
     return f.existsSync() ? f.lengthSync() : 0;
   }
 
-  int get fileBytes => _size(dx.path);
-  int get walBytes => _size('${dx.path}-wal');
+  int get fileBytes => _size(maintenance.path);
+  int get walBytes => _size('${maintenance.path}-wal');
 
   /// Everything on disk: committed pages live in the WAL until a checkpoint copies them.
   int get diskBytes => fileBytes + walBytes;
@@ -46,7 +46,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
     }
     if (!mounted) return;
     setState(() {
-      stats = dx.stats();
+      stats = maintenance.stats();
       busy = false;
     });
   }
@@ -66,18 +66,18 @@ class _MaintenancePageState extends State<MaintenancePage> {
 
   Future<String> _compact() async {
     final before = diskBytes;
-    final report = await dx.compact();
+    final report = await maintenance.compact();
     return 'pages ${report.pagesBefore} → ${report.pagesAfter} · on disk ${mb(before)} → ${mb(diskBytes)}';
   }
 
   Future<String> _checkpoint() async {
-    final frames = dx.stats().walFrames;
-    dx.checkpoint(wait: true);
+    final frames = maintenance.stats().walFrames;
+    maintenance.checkpoint(wait: true);
     return '$frames WAL frames copied into the main file';
   }
 
   Future<String> _integrity() async {
-    final r = dx.checkIntegrity();
+    final r = maintenance.checkIntegrity();
     return 'OK: ${r.collections} collections, ${r.records} records, ${r.treePages} tree pages, '
         '${r.overflowPages} overflow pages, ${r.freePages} free pages';
   }
@@ -122,7 +122,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
               _action(Icons.verified_outlined, 'Check integrity', () => _run('Integrity', _integrity)),
               _action(Icons.cleaning_services_outlined, 'Release memory', () async {
                 await _run('Release memory', () async {
-                  dx.releaseMemory();
+                  maintenance.releaseMemory();
                   return 'Page and object caches emptied';
                 });
               }),
@@ -130,10 +130,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
           ),
           const SizedBox(height: 12),
           const CodeBlock(
-            'final report = await db.dataX.compact();\n'
-            'db.dataX.checkpoint(wait: true);\n'
-            'final health = db.dataX.checkIntegrity();\n'
-            'final stats = db.dataX.stats();',
+            'final report = await db.maintenance.compact();\n'
+            'db.maintenance.checkpoint(wait: true);\n'
+            'final health = db.maintenance.checkIntegrity();\n'
+            'final stats = db.maintenance.stats();',
             caption: 'CODE',
           ),
           const SectionTitle('Log'),

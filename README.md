@@ -745,14 +745,14 @@ await db.deleteDamagedFiles();
 ## Maintenance
 
 ```dart
-final dx = db.dataX;
-final report = await dx.compact(); // gives free pages back to the OS
+final report = await db.maintenance.compact(); // gives free pages back to the OS
 print('${report.bytesFreed} bytes freed');
 
-dx.checkpoint();                   // copy the WAL into the main file and empty it
-dx.checkIntegrity();               // walks every page and tree
-dx.stats();                        // pages, free pages, WAL frames, cache
-dx.releaseMemory();                // empty the page and object caches
+db.maintenance.checkpoint();     // copy the WAL into the main file and empty it
+db.maintenance.checkIntegrity(); // walks every page and tree
+db.maintenance.stats();          // pages, free pages, WAL frames, cache
+db.maintenance.releaseMemory();  // empty the page and object caches
+db.maintenance.path;             // where the file is
 ```
 
 <!-- only: flutter -->

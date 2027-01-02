@@ -171,7 +171,7 @@ void main() {
     );
     expect(() => v2.users.query().ageBetween(1, 100), throwsArgumentError, reason: 'age index was dropped');
     expect(v2.users.query().emailEqualTo('ada@x.io').getFirstSync()!.name, 'Ada', reason: 'kept index still works');
-    expect(v2.dataX.checkIntegrity().records, greaterThan(0));
+    expect(v2.maintenance.checkIntegrity().records, greaterThan(0));
     await v2.close();
 
     // Re-adding a dropped index rebuilds it from the data.
@@ -194,7 +194,7 @@ void main() {
     );
     await db.open();
     expect(calls, [(1, 3)]);
-    expect(db.dataX.version, 3);
+    expect($dxOf(db).version, 3);
     expect(db.users.query().getByIdSync(1)!.name, 'ADA');
     await db.close();
     final older = TestDatabase(dir.path, schemaVersion: 2);
@@ -234,7 +234,7 @@ void main() {
 
     // The old version still opens it, with the old data.
     await db.open();
-    expect(db.dataX.version, 1);
+    expect($dxOf(db).version, 1);
     expect(db.settings.getSync('n'), 0);
     expect(db.settings.containsKeySync('async'), isFalse);
     expect(db.users.query().countSync(), 4);
@@ -245,7 +245,7 @@ void main() {
     expect(seen, [0, 0, 0], reason: 'every run starts from the old data');
     expect(async.settings.getSync('n'), 1);
     expect(async.users.query().countSync(), 0);
-    expect(async.dataX.version, 2);
+    expect($dxOf(async).version, 2);
     await async.close();
     sync.openSync();
     expect(seen, hasLength(3), reason: 'done: it does not run again');
