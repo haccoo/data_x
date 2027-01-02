@@ -234,7 +234,13 @@ fn checkpoint_waits_for_readers() {
         "the reader still sees its snapshot"
     );
     drop(reader);
-    assert!(db.checkpoint(false).unwrap());
-    assert_eq!(db.stats().unwrap().wal_frames, 0);
+    // That woke the checkpoint thread for the skipped one. This returns false when
+    // the thread is at it right now; the work is done either way.
+    db.checkpoint(false).unwrap();
+    let start = std::time::Instant::now();
+    while db.stats().unwrap().wal_frames > 0 {
+        assert!(start.elapsed().as_secs() < 10, "never made up for");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     assert_eq!(db.begin_read().unwrap().count("c").unwrap(), 100);
 }

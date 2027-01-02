@@ -185,8 +185,10 @@ fn an_explicit_checkpoint_shrinks_the_wal_file() {
             assert!(wal_len(&db) > WAL_HEADER, "the reader needs the WAL");
         }
         drop(reader);
-        assert!(db.checkpoint(wait).unwrap());
-        assert_eq!(wal_len(&db), WAL_HEADER);
+        // The reader's exit woke the thread for the skipped one: without `wait` this
+        // may find it at work, which then does the same.
+        assert!(db.checkpoint(wait).unwrap() || !wait);
+        wait_until("the WAL is cut", || wal_len(&db) == WAL_HEADER);
         db.release_memory().unwrap();
         assert_eq!(round_of(&db.begin_read().unwrap()), round);
     }
@@ -325,7 +327,8 @@ fn copies_stop_at_the_oldest_snapshot() {
         "round 1 must not reach the main file yet"
     );
     drop(reader);
-    assert!(db.checkpoint(false).unwrap());
+    db.checkpoint(false).unwrap(); // false when the thread is at it already
+    wait_until("the WAL reset", || db.stats().unwrap().wal_frames == 0);
     db.release_memory().unwrap();
     assert_eq!(round_of(&db.begin_read().unwrap()), 1);
 }
