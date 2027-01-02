@@ -1,18 +1,18 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "files": {
-    "android-arm/libdata_x.so": "e4d277f08e4a45bd17d06267b1d7cb127b49e3b03fa24c9542abcfb3b520e971",
-    "android-arm64/libdata_x.so": "0f4001467fd205489ca913431c60b552516c0701d2a5c60e3de863610f1d4215",
-    "android-ia32/libdata_x.so": "713398a9316ccdd19b39d44339450f5549babb81f1b19aa35d9562d013875dc1",
-    "android-x64/libdata_x.so": "a148fea83e52d1ddfb226e7070bdfd0fec8a8bc8131f57d9e55a4fc73453205e",
-    "ios-arm64-sim/libdata_x.dylib": "5886d57a3ba7bc09850b1779896d132ac8c37a52549396f05615e64bb2de344d",
-    "ios-arm64/libdata_x.dylib": "5cdd824fee28a029ddc29e9ebb93ddf2d4332ac2bd1b6dc918b900f54acd8834",
-    "ios-x64-sim/libdata_x.dylib": "e563b7ae48b4be5ce685adc2cf92414bab0f7eb6f30cf48303cb3935cf416177",
-    "linux-arm64/libdata_x.so": "5c301ce93ca0e4b456c255ba60d3e3b2b8d14f4d95c3e331fdd9c84dd646533f",
-    "linux-x64/libdata_x.so": "d9b5f41305db2a9f7b63f59f286965fb9849b63a1bad9e3c0d256c851e3f0f72",
-    "macos-arm64/libdata_x.dylib": "c94343e1c95074d4ad9cbee5b0ab3ae071048fbdb154164e8aa7b59bcdc922c0",
-    "macos-x64/libdata_x.dylib": "1ed1ce107094fe7bf06306ba6cda8d27e630bc36b4ebf6d6103a72a7ea901d35",
-    "windows-arm64/data_x.dll": "4214d3d11a76a4da6af822bbcf3d8434e5245575abf2705f87acc5331401cae7",
-    "windows-x64/data_x.dll": "e436fd90545e9e7802083cce25f7c75c73ba0e8cbc1e427b87fc2b96bb17cc24"
+    "android-arm/libdata_x.so": "40922de308fab50c39f975fdc55340ce24e25cd2133aa195d3b2fa2510b12210",
+    "android-arm64/libdata_x.so": "8ddcfff783ef52f791fd906992edcbbc37771f1ca5a57062d04d012ced007990",
+    "android-ia32/libdata_x.so": "0edd7153a2afd97df7564d49fd5c4608f3fe099fc67663bb36067fc7435c9b6a",
+    "android-x64/libdata_x.so": "11f8c654b411f2738c9722152a1d21c25a57de955e45fd647525585551886651",
+    "ios-arm64-sim/libdata_x.dylib": "9d39bbfe75ad6687b5b91622d26dec31141c61796c6f4279935ac75b09605960",
+    "ios-arm64/libdata_x.dylib": "16944779afdd42ed1f6102805d2aa33a11ee5389e2b274aa844ae84f4fc8339f",
+    "ios-x64-sim/libdata_x.dylib": "a0ede9ca681cf9d53ef94037ab6cb9aed49a2dac04f8798c77eef4940e4dda31",
+    "linux-arm64/libdata_x.so": "3d216a3dd3814950cebe94f198597e8e0b2494a8cf1b30a64e011e8796d48f77",
+    "linux-x64/libdata_x.so": "c354edcdfe2882d0c69bc36f6a98dacac4915aa1c0c58e486947a7c289b5d0a8",
+    "macos-arm64/libdata_x.dylib": "df0493b9969ecd763cc335769365504056a435e7d170a16b6d8ac3e2c43511e2",
+    "macos-x64/libdata_x.dylib": "e1dfbef8d716f4f94bbfdf4e53b10d58536df0db0e6085fcaceacca3f5098ce0",
+    "windows-arm64/data_x.dll": "70f84ef3110ed4fda2e113636cc03be69f5b46065003e3ceb04ccbf82503a8a5",
+    "windows-x64/data_x.dll": "2c48a7730f80c660b40fcf41f1f9765544c5cd10d718ff29aad28f9b3d320887"
   }
 }

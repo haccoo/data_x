@@ -6,6 +6,30 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
+## 0.6.0 - 2027-01-02
+
+### Engine
+
+- Damage inside the write-ahead log no longer drops the commits after it silently. Usually nothing is lost now; otherwise the last state before the damage is opened and a copy of the files is kept (see `onWalRecovery` below).
+- A power loss during a checkpoint could mix pages of different commits when the newest ones had not reached the disk yet. The write-ahead log is now synced first.
+- `open()` notices a file that lost its end and reports it as damaged, so `onCorruption` is called. Before, only reading the missing records failed.
+- An open that fails leaves the files exactly as they were.
+- Opening a database right after closing it no longer fails as locked when the app starts another process at that moment.
+
+### Dart
+
+- **Breaking:** `db.dataX` is now `db.maintenance`, with only what looks after the file: `stats()`, `compact()`, `checkpoint()`, `checkIntegrity()`, `releaseMemory()` and `path`.
+- **Breaking:** the `DataX` class is internal now, and with it `DataX.open`, `DataXChange` and the stream `changes`. A class that extends `DataXContext` is the one way to open a database; for changes, use `watch()` of a query or box.
+- Override `onWalRecovery(report)` in your database class to learn that the write-ahead log was damaged: how many commits are lost at least (0 when everything was recovered) and where the copy of the files is.
+- `checkpoint(wait: false)` never waits for a running write, and the checkpoint is made up for once the write, or a reader in another isolate, is done.
+- `damagedFiles()` keeps the order by age with ten or more files of the same second.
+
+### Flutter
+
+- **Breaking:** `DataXFlutter` only has `useTestStorage()`. Instead of `DataXFlutter.open` and `.delete`, use `open()` and `deleteDatabase()` of your `DataXContext`. `DataXLifecycle` is internal (`manageLifecycle:` stays).
+- The checkpoint when the app goes to the background is no longer skipped for good when a write is running at that moment.
+- `deleteDatabase()` throws a `KeyUnavailableException` instead of a `PlatformException` when the secure storage cannot be used, and then deletes nothing. Before, the files were gone and the key stayed.
+
 ## 0.5.0 - 2026-12-29
 
 ### Engine

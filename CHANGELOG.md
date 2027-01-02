@@ -6,7 +6,7 @@
 
 All notable changes to data_x. The Dart packages and the Rust engine share one version.
 
-## Unreleased
+## 0.6.0 - 2027-01-02
 
 ### Engine
 
